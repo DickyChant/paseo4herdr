@@ -11,9 +11,9 @@ import {
   SettingsSwitch,
 } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { herdrDiagnosticsRpc, herdrTargetRpc } from "../shared/rpc.js";
-import { herdrSettings } from "../shared/settings.js";
-import { describeTarget, diagnosticsText, errorMessage, OVERVIEW_QUERY_KEY, TARGET_QUERY_KEY, withShellSwitch } from "./helpers.js";
+import { herdrDiagnosticsRpc, herdrMachinesListRpc, herdrTargetRpc } from "../shared/rpc.js";
+import { herdrMachineSettings, herdrSettings } from "../shared/settings.js";
+import { describeTarget, diagnosticsText, errorMessage, MACHINE_LIST_QUERY_KEY, MACHINES_QUERY_KEY, OVERVIEW_QUERY_KEY, TARGET_QUERY_KEY, toggleExcluded, withShellSwitch } from "./helpers.js";
 
 type Ready = Extract<SettingsState<typeof herdrSettings.schema>, { status: "ready" }>;
 
@@ -101,6 +101,52 @@ function CopyDiagnostics({ theme }: { theme: PluginSurfaceProps["theme"] }) {
           {state.text}
         </Text>
       ) : null}
+    </SettingsSection>
+  );
+}
+
+/**
+ * Which saved SSH machines (`herdr machine list`) the Herdr screen lists. The list itself is local; nothing here contacts a
+ * machine. Default: every saved, enabled machine, including ones saved later.
+ */
+function MachineSettings({ theme }: { theme: PluginSurfaceProps["theme"] }) {
+  const settings = useSettings(herdrMachineSettings);
+  const fetchList = useRpc(herdrMachinesListRpc);
+  const queryClient = useQueryClient();
+  const list = useQuery({ queryKey: MACHINE_LIST_QUERY_KEY, queryFn: () => fetchList({}), retry: false });
+  const muted = useMemo(() => ({ color: theme.colors.foregroundMuted }), [theme]);
+  const danger = useMemo(() => ({ color: theme.colors.statusDanger }), [theme]);
+  const ready = settings.status === "ready" ? settings : null;
+  const save = useCallback(async (values: { showRemote: boolean; excluded: string[] }) => {
+    if (ready && (await ready.save(values, ready.revision))) void queryClient.invalidateQueries({ queryKey: MACHINES_QUERY_KEY, exact: true });
+  }, [ready, queryClient]);
+  if (!ready) return null;
+  const machines = list.data?.machines ?? [];
+  return (
+    <SettingsSection title="Other machines">
+      <SettingsCard>
+        <SettingsSwitch
+          label="Show other machines"
+          hint="Lists agents on Herdr's saved SSH machines (herdr machine list) below the local ones, read with herdr --machine. Chats with them show terminal text; prompts and Stop go through Herdr on that machine."
+          value={ready.values.showRemote}
+          disabled={ready.saving}
+          onValueChange={(showRemote) => void save({ ...ready.values, excluded: [...ready.values.excluded], showRemote })}
+        />
+        {ready.values.showRemote ? machines.map((machine) => (
+          <SettingsSwitch
+            key={machine.id}
+            label={machine.label}
+            hint={machine.enabled ? (machine.target && machine.target !== machine.label ? `SSH target ${machine.target}` : undefined) : "Disabled in Herdr (herdr machine enable to use it)"}
+            value={machine.enabled && !ready.values.excluded.includes(machine.id)}
+            disabled={ready.saving || !machine.enabled}
+            onValueChange={(include) => void save({ ...ready.values, excluded: toggleExcluded(ready.values.excluded, machine.id, include) })}
+          />
+        )) : null}
+      </SettingsCard>
+      {list.data?.error ? <Text accessibilityRole="alert" style={danger}>Saved machines can't be listed: {list.data.error}</Text> : null}
+      {list.error ? <Text accessibilityRole="alert" style={danger}>{errorMessage(list.error)}</Text> : null}
+      {list.data && !list.data.error && machines.length === 0 ? <Text style={muted}>Herdr has no saved machines. Add one with herdr machine add.</Text> : null}
+      {ready.saveError ? <Text accessibilityRole="alert" style={danger}>{ready.saveError}</Text> : null}
     </SettingsSection>
   );
 }
@@ -195,6 +241,7 @@ function HerdrSettingsForm({ settings, theme }: { settings: Ready; theme: Plugin
           </Text>
         ) : null}
       </SettingsSection>
+      <MachineSettings theme={theme} />
       <EffectiveTarget theme={theme} version={String(saves)} />
       <CopyDiagnostics theme={theme} />
     </>

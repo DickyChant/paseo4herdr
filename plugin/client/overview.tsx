@@ -8,10 +8,12 @@ import {
   herdrChatReadyRpc,
   herdrDuplicatesArchiveRpc,
   herdrFoldersSuggestRpc,
+  herdrMachinesOverviewRpc,
   herdrOverviewRpc,
   herdrPaneCreateRpc,
   herdrWorkspaceCreateRpc,
   type OverviewAgent,
+  type OverviewMachine,
 } from "../shared/rpc.js";
 import {
   agentLabel,
@@ -25,6 +27,9 @@ import {
   duplicateChatsToArchive,
   errorMessage,
   freshDuplicatesToArchive,
+  MACHINES_QUERY_KEY,
+  MACHINES_REFETCH_MS,
+  machineStatusText,
   normalizeExpanded,
   OVERVIEW_QUERY_KEY,
   OVERVIEW_REFETCH_MS,
@@ -491,7 +496,7 @@ const AgentRow = memo(function AgentRow({ item, place: placeLine, pin, times, al
       {link.error ? (
         <View style={styles.row}>
           <Text accessibilityRole="alert" style={styles.danger}>Couldn't open a chat: {errorMessage(link.error)}</Text>
-          {cwd && navigation && !agent.plain ? <Button label="Import it instead" secondary disabled={busy} onPress={() => folder.mutate()} styles={styles} /> : null}
+          {cwd && navigation && !agent.plain && !agent.machine ? <Button label="Import it instead" secondary disabled={busy} onPress={() => folder.mutate()} styles={styles} /> : null}
         </View>
       ) : null}
       {folder.error ? <Text accessibilityRole="alert" style={styles.danger}>{errorMessage(folder.error)}</Text> : null}
@@ -582,6 +587,7 @@ function NewChatForm({ styles, theme, navigation, onCreated, onNotice }: { style
 /** One card: a workspace (grouped) or every agent (flat, `group.workspace` null). */
 function WorkspaceCard({
   group,
+  remote,
   grouped,
   compact,
   expanded,
@@ -595,6 +601,8 @@ function WorkspaceCard({
   onNotice,
 }: {
   group: { workspace: AgentGroup["workspace"] | null; agents: FlatAgent[] };
+  /** A card on another machine: no "New agent in this workspace" (nothing is created on other machines). */
+  remote?: boolean;
   grouped: boolean;
   compact: boolean;
   expanded: boolean;
@@ -635,7 +643,7 @@ function WorkspaceCard({
           />
         );
       })}
-      {workspace && navigation ? (
+      {workspace && navigation && !remote ? (
         <NewAgentInWorkspaceButton workspace={workspace} styles={styles} navigation={navigation} onCreated={onChanged} onNotice={onNotice} />
       ) : null}
     </View>
@@ -1028,6 +1036,50 @@ function useShellControl(onChanged: () => void): ShellControl {
   return useMemo(() => ({ available, pending: state.pending, error: state.error, turnOn }), [available, state, turnOn]);
 }
 
+/**
+ * One saved SSH machine: its name and state, then its workspaces with the same cards and sorting as the local ones. Rows
+ * open chats through the remote provider (terminal text, prompts and Stop over `herdr --machine`). A slow or offline
+ * machine keeps showing its last list, marked as such.
+ */
+function MachineSection({ machine, serverNow, view, compact, expanded, nowMs, shell, theme, styles, navigation, onChanged, onNotice }: {
+  machine: OverviewMachine; serverNow: string; view: SortView; compact: boolean; expanded: boolean; nowMs: number;
+  shell: ShellControl; theme: Theme; styles: Styles; navigation: Navigation; onChanged(): void; onNotice(note: string): void;
+}) {
+  const status = machineStatusText(machine, serverNow);
+  const groups = useMemo(
+    () => (view.grouped ? groupAgents(machine.workspaces, view) : [{ workspace: null, agents: flatAgents(machine.workspaces, view) }]),
+    [machine.workspaces, view],
+  );
+  const statusStyle = status.tone === "danger" ? styles.danger : status.tone === "warning" ? styles.warning : styles.muted;
+  return (
+    <View accessibilityRole="summary" accessibilityLabel={`Machine ${machine.label}`}>
+      <View style={styles.row}>
+        <Text style={styles.title} numberOfLines={1}>{machine.label}</Text>
+        <Text accessibilityRole={status.tone === "muted" ? "text" : "alert"} style={statusStyle}>{status.text}</Text>
+      </View>
+      {machine.updatedAt && machine.workspaces.length === 0 ? <Text style={styles.muted}>No Herdr workspaces on this machine.</Text> : null}
+      {groups.map((group) => (
+        <WorkspaceCard
+          key={group.workspace?.id ?? `${machine.id}/all`}
+          group={group}
+          remote
+          grouped={view.grouped}
+          compact={compact}
+          expanded={expanded}
+          nowMs={nowMs}
+          shellInput={false}
+          shell={shell}
+          theme={theme}
+          styles={styles}
+          navigation={navigation}
+          onChanged={onChanged}
+          onNotice={onNotice}
+        />
+      ))}
+    </View>
+  );
+}
+
 export function HerdrOverviewScreen({ theme, layout, navigation }: PluginScreenProps) {
   const styles = useStyles(theme, layout.compact);
   const fetchOverview = useRpc(herdrOverviewRpc);
@@ -1037,8 +1089,18 @@ export function HerdrOverviewScreen({ theme, layout, navigation }: PluginScreenP
     queryFn: () => fetchOverview({}),
     refetchInterval: OVERVIEW_REFETCH_MS,
   });
+  const fetchMachines = useRpc(herdrMachinesOverviewRpc);
+  const machinesQuery = useQuery({
+    queryKey: MACHINES_QUERY_KEY,
+    // A daemon without the machine RPC answers with an error; the screen then simply shows no machine sections.
+    queryFn: () => fetchMachines({}),
+    refetchInterval: MACHINES_REFETCH_MS,
+    retry: false,
+  });
+  const machines = machinesQuery.data?.showRemote ? machinesQuery.data : null;
   const refresh = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: OVERVIEW_QUERY_KEY });
+    void queryClient.invalidateQueries({ queryKey: MACHINES_QUERY_KEY, exact: true });
   }, [queryClient]);
   const data = query.data;
   const [view, setView] = useView();
@@ -1112,6 +1174,7 @@ export function HerdrOverviewScreen({ theme, layout, navigation }: PluginScreenP
           {data.chatError ? (
             <Text style={styles.warning}>Couldn't check which agents already have a Paseo chat: {data.chatError}</Text>
           ) : null}
+          {machines && machines.machines.length > 0 ? <Text style={styles.title}>This machine</Text> : null}
           {data.connection.status === "connected" && data.workspaces.length === 0 ? (
             <Text style={styles.muted}>No Herdr workspaces yet. Start a chat in a folder below.</Text>
           ) : null}
@@ -1124,6 +1187,25 @@ export function HerdrOverviewScreen({ theme, layout, navigation }: PluginScreenP
               expanded={expanded}
               nowMs={nowMs}
               shellInput={data.shellInput}
+              shell={shell}
+              theme={theme}
+              styles={styles}
+              navigation={navigation}
+              onChanged={refresh}
+              onNotice={showNotice}
+            />
+          ))}
+          {machines?.error ? <Text style={styles.warning}>Other Herdr machines can't be listed: {machines.error}</Text> : null}
+          {machines?.chatError ? <Text style={styles.warning}>Couldn't check which remote agents already have a Paseo chat: {machines.chatError}</Text> : null}
+          {machines?.machines.map((machine) => (
+            <MachineSection
+              key={machine.id}
+              machine={machine}
+              serverNow={machines.serverNow}
+              view={view}
+              compact={layout.compact}
+              expanded={expanded}
+              nowMs={nowMs}
               shell={shell}
               theme={theme}
               styles={styles}

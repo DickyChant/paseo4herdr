@@ -46,7 +46,7 @@ export class LiveSession {
     this.running = true;
     this.readerUnsubscribe = this.session.state.reader?.subscribe(() => { this.notify(); }) ?? null;
     this.subscribePane();
-    this.timer = setInterval(() => { void this.reconcile(); }, 2000);
+    this.timer = setInterval(() => { void this.reconcile(); }, this.session.deps.pollIntervalMs ?? 2000);
     this.forks.start();
     void this.reconcile();
   }

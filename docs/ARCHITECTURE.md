@@ -2,7 +2,7 @@
 
 For contributors. Users should start with the [README](../README.md) and [USAGE.md](USAGE.md).
 
-Version `v0.2.0-alpha.1` connects Paseo to Pi and other agents in Herdr panes. Pi supplies the session transcript and loads the input companion. Claude Code, Codex, Cursor CLI and DSH supply their own session files, read without a companion, and use Herdr for prompt delivery like Generic. Generic uses Herdr for pane output and prompt delivery. The plugin can ask Herdr to launch Pi, and Herdr owns the terminal and process.
+Version `v0.2.0-alpha.1` connects Paseo to Pi and other agents in Herdr panes, on this machine and on Herdr's saved SSH machines. Pi supplies the session transcript and loads the input companion. Claude Code, Codex, Cursor CLI and DSH supply their own session files, read without a companion, and use Herdr for prompt delivery like Generic. Generic uses Herdr for pane output and prompt delivery. The plugin can ask Herdr to launch Pi, and Herdr owns the terminal and process.
 
 ```
 Paseo daemon
@@ -16,13 +16,14 @@ Paseo daemon
         └─ session file (JSONL) ◀── tailed by the server (FileTail)
 ```
 
-## The three seams
+## The four seams
 
 | Seam | Direction | What crosses it | Code |
 |---|---|---|---|
 | 1. Paseo plugin API (`@getpaseo/plugin`) | Paseo ⇄ plugin | Provider protocol events, settings, RPCs, lifecycle hooks, client screens | `index.server.ts`, `index.client.tsx`, `server/provider.ts`, `server/rpc.ts`, `shared/rpc.ts` |
 | 2. Herdr socket | server → Herdr | `ping`, `agent.list`, `agent.start`, `pane.list`, `pane.process_info`, `pane.send_keys`, `workspace.list` / `workspace.create`, `tab.list` / `tab.create`, `integration.list`, `events.subscribe` | `server/herdr/client.ts`, `server/herdr/schema.ts`, `server/herdr/target.ts`, `server/herdr/socket-path.ts` |
 | 3. Pi input companion | server → Pi process | `inspect`, `submit`, `configure`, `abort` | `server/harness/pi/input.ts`, `harness-extension/pi.ts` |
+| 4. Other machines (`herdr --machine`) | server → Herdr CLI → SSH → remote Herdr | `machine list --json` (local), and per saved machine `api snapshot`, `agent list`, `agent get`, `pane list`, `pane process-info`, `pane read`, `agent prompt`, `pane send-keys` | `server/herdr/machines.ts`, `server/machine-overview.ts`, `server/harness/remote/adapter.ts` |
 
 The Herdr socket uses a fresh connection per request. The timeout is 5 s for standard requests and 15 s for `agent.prompt`. The event subscription reconnects with backoff and reports gaps. Pi requests also use a fresh connection. The protocol checks a nonce, process identity, session reference and companion generation. A write whose outcome is unclear is reported as `uncertain` and is never retried.
 
@@ -44,6 +45,7 @@ The Herdr socket uses a fresh connection per request. The timeout is 5 s for sta
 | `discovery.ts` | Builds the Import session list from `agent.list`. |
 | `launch.ts` | `launchAgent`: workspace or tab creation, `agent.start`, readiness polling, cleanup on failure. |
 | `restart.ts` | `restartAgent`: in-place SIGTERM and resume for "Restart to enable input". |
+| `machine-overview.ts` | `MachineOverviews` (per-machine snapshot cache: refresh due machines, wait up to a deadline, report `online` / `slow` / `offline` / `checking`, back off after a failure), `machineWorkspaces` (snapshot to overview cards, machine-scoped ids, remote chat reconciliation), and the `herdr.machines.overview` / `herdr.machines.list` RPCs. |
 | `rpc.ts` | `registerManagementRpcs`: `herdr.target`, `herdr.overview`, `herdr.diagnostics`, `herdr.agent.restart`, `herdr.chat.ready`, `herdr.duplicates.archive` (compare-and-archive: re-reads the owner chat, never starts Herdr), `herdr.workspace.create`, `herdr.folders.suggest`; chat reconciliation per terminal. |
 | `folders.ts` | Folder suggestion and `~` expansion. |
 | `timeline.ts` | Stable-id diffing of transcript snapshots into `timeline.item` rows. |
@@ -51,6 +53,7 @@ The Herdr socket uses a fresh connection per request. The timeout is 5 s for sta
 | `bound-sessions.ts`, `pane-claims.ts` | Registry of bound chats awaiting `herdr.chat.ready`; one active chat per terminal. |
 | `host.ts` | `PaseoHost`: keeps the Paseo API handle captured from a lifecycle hook, for answering permissions. |
 | `herdr-commands.ts` | Builds `herdr agent attach` and `pane read` commands. |
+| `herdr/machines.ts` | Seam 4: `execHerdrRunner` (spawns `herdr` without a shell, killed at a deadline or on abort), `listSavedMachines`, `machineRequest` (socket-style `request(method, params)` as `herdr --machine <id> …`; unsupported methods throw `unsupported_remote` before anything runs), `pollOnlySubscription`, `remoteInstanceId`. |
 | `herdr/` | The Herdr seam: `client.ts` (requests, subscription, `checkHerdrStatus`, `MIN_HERDR_VERSION`), `schema.ts` (zod wire schemas), `target.ts` (settings and environment to a target; `TargetReadiness`, auto-start), `socket-path.ts`, `targets.ts` (`listPaneTargets`). |
 | `harness/` | The adapter contract and routing. `types.ts` (`HarnessAdapter`), `registry.ts` (the registered list: Pi, the four transcript agents, Generic), `resolve.ts` (kind to adapter), `process-identity.ts` (`processInstanceId`: pid plus start time). |
 | `harness/pi/` | The Pi adapter: `adapter.ts`, `input.ts` (companion client), `transcript.ts` and `to-provider-items.ts` (session file to timeline), `session-path.ts` (path and exact ID resolution), `forks.ts`, `companion-install.ts`, and `companion-hash.ts` (generated). |
@@ -82,7 +85,7 @@ Code imported by both server and client: `rpc.ts` (RPC contracts and wire types 
 
 ### Tests: `plugin/test/`
 
-Vitest. `fake-herdr.ts` is an in-process fake of Herdr's JSON API over a real Unix socket (seam 2), `fake-harness.ts` is a fake adapter, `fixtures/pi/` holds Pi session files, and `fixtures/agents/` holds sanitized Claude Code, Codex, Cursor and DSH session files (see its README). `core-is-neutral.test.ts` drives the neutral session, binding, timeline and discovery code with the fake adapter, independently of Pi. `provider-permission.test.ts` exercises the neutral permission seam with the fake harness.
+Vitest. `fake-herdr.ts` is an in-process fake of Herdr's JSON API over a real Unix socket (seam 2), `fake-harness.ts` is a fake adapter, `remote-machines.test.ts` drives seam 4 with a fake `herdr` CLI runner (argv in, stdout/stderr/exit status out), `fixtures/pi/` holds Pi session files, and `fixtures/agents/` holds sanitized Claude Code, Codex, Cursor and DSH session files (see its README). `core-is-neutral.test.ts` drives the neutral session, binding, timeline and discovery code with the fake adapter, independently of Pi. `provider-permission.test.ts` exercises the neutral permission seam with the fake harness.
 
 ## The adapter contract
 
@@ -121,6 +124,14 @@ A third piece of the adapter contract, `HarnessAdapter.shell` (`ShellSupport`: `
 - **Submit.** One line only, at most 1000 UTF-8 bytes (no newline or control character: rejected, nothing written). Order: `ctx.stillAllowed()` first (the one async read of the plugin setting and its epoch, plus generation and flag); then the foreground is re-read (`pane.process_info` + `ps` group check) and `ctx.allowedNow()` (synchronous: generation, flag, the cached setting; a read-and-closed cache revokes, an unknown one only refuses) is checked; then `pane.send_keys ["ctrl+e","ctrl+u"]` (clear the line editor; a vi keymap is unsupported), the foreground is re-read again and `allowedNow()` re-checked, then `pane.send_text`, `allowedNow()` once more (a failure returns `uncertain` without Enter), and `pane.send_keys ["enter"]`. A failed clear is a rejection (nothing typed). An error or timeout after the text or Enter writes is uncertain, never resent, and sets the session's `shellUncertain`: shell prompts are then refused, whatever Stop or the settle window does to the turn, until the conversation is reopened (the user-facing message says so) or `herdr.chat.shell-acknowledge` is called (RPC only). A delivered prompt is recorded in the generic prompt ledger. The notice "Prompt text runs as shell commands." shows when the conversation opens with the flag on and with every delivered prompt.
 - **Stop.** `ctrl+c` only while a child holds the foreground; nothing when the shell is idle or unknown.
 
+### Other machines (seam 4)
+
+Herdr's socket has no machine parameter. A saved SSH machine is reached only with `herdr --machine <id> <command>`, which forwards one API request over SSH to a Herdr server that is already running there (it never installs, starts or restarts one) and prints Herdr's JSON reply (errors as JSON on stderr, exit 1). `machineRequest` turns the plugin's socket requests into those commands, so the neutral session code is unchanged: `agent.list`, `agent.get`, `pane.list`, `pane.process_info` (`--pane`), `pane.read` (plain text on stdout, wrapped as a `pane_read` reply), `workspace.list` and `tab.list` (from `api snapshot`), `agent.prompt` (the text is one literal argument; no `--wait`; 15 s timeout, a timeout is uncertain and never resent) and `pane.send_keys` (named keys only). Every other method, `pane.send_text` and every create or close included, throws `unsupported_remote` before a process starts. Reads time out after 10 s.
+
+- **Listing.** `MachineOverviews` keeps the last snapshot per machine. Each `herdr.machines.overview` call refreshes the machines that are due (at most every 3 s; 20 s after a failure), waits for them together for at most 2.5 s, and answers from the cache: a refresh still running is `slow` (or `checking` before the first answer), a failed one `offline` with its error and the last good snapshot. One `api snapshot` per machine carries workspaces, tabs, panes and agents. The RPC is separate from `herdr.overview`, so the local list never waits for SSH; the client polls it every 5 s. The saved-machine list (`herdr machine list --json`, local) is cached for 10 s. The `herdr-machines` setting (`showRemote`, `excluded` ids) filters which machines are contacted; disabled machines never are. The provider's machine request is wrapped in `gatedMachineRequest`, which reads the setting before every call and throws `machine_switched_off` before anything runs, so open chats obey it too (an unreadable setting counts as the default, like the list).
+- **Rows.** `machineWorkspaces` prefixes workspace and tab ids with the machine id, lists agents (provider `herdr-remote`) and plain panes (no provider), sets `machine`, `machineLabel` and `chatCwd` (the daemon user's home) on each row, and reconciles chats of the remote provider whose binding has the same machine. Like the local overview, chats with a recorded occupant are checked against the pane's foreground process (`machineProcesses`: `paneProcesses` over the machine request, one `pane process-info` per such terminal, bounded by a deadline, only for machines that just answered), so a chat whose agent was restarted or replaced no longer owns the row. Row actions use `chatCwd` as the chat folder for remote rows, so an agent with no reported cwd can still be opened. No transcript facts, process reads, restart, attach spec or duplicate cleanup.
+- **Chats.** The `remote` adapter (`harness/remote/adapter.ts`) is the generic adapter with its own id, no `shell`, and `inspectInput` from `remoteInstanceId` (pid plus a digest of Herdr's report of the foreground leader and the shell pid; `/proc` and `ps` can't be forwarded). It is registered as its own provider, `herdr-remote` ("Remote (Herdr)"), with a resolver over itself alone and the provider hook `machines` (`request(machineId)`, `status`, `pollIntervalMs` 4000). `Binding.machine` (persisted) pins a chat to its machine: the bind option's `machine`, then persistence. A provider with `machines` refuses a binding without one, every other provider refuses a binding with one, so a chat never changes machine or falls back to the local socket. Remote sessions get `pollOnlySubscription` (no events over the CLI; the poll does the observing), pane claims keyed `herdr-machine:<id>`, and `herdr.chat.ready {terminalId, machine}` flushes by machine. Remote structured transcripts are out of scope: the session files are on the other machine and the CLI forwards no file reads.
+
 ## Session binding
 
 A chat is bound to a Herdr terminal, not to a pane id, and the binding is persisted with the Paseo chat (`persistenceOf` in `binding.ts`, version 1):
@@ -128,6 +139,7 @@ A chat is bound to a Herdr terminal, not to a pane id, and the binding is persis
 | Field | Meaning |
 |---|---|
 | `harness`, `herdrSession` | Adapter id; the named Herdr session (null = default). |
+| `machine` | Saved SSH machine id for a remote chat (`herdr-remote`); absent = local. |
 | `terminalId`, `agentName` | The Herdr terminal and agent name. |
 | `sessionRef` | The native session (`path` or `id`), as Herdr reports it. |
 | `cwd` | Working directory. |

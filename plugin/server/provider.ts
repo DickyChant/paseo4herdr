@@ -9,6 +9,8 @@ import {
 import type { HarnessAdapter, PaneObservation } from "./harness/types.js";
 import { createResolver, type AdapterResolver } from "./harness/resolve.js";
 import { HerdrClient, checkHerdrStatus, type SubscriptionDescriptor } from "./herdr/client.js";
+import { pollOnlySubscription } from "./herdr/machines.js";
+import type { HerdrRequestFn } from "./harness/types.js";
 import { listPaneTargets } from "./herdr/targets.js";
 import type { AgentInfo } from "./herdr/schema.js";
 import { bindingOf, parseBinding, type Binding } from "./binding.js";
@@ -48,9 +50,25 @@ export interface ProviderHooks {
   getPaseo?: () => PermissionResponder | null;
   /** Tests: replaces the real timer between approval polls. */
   approvalSleep?: SessionDeps["approvalSleep"];
+  /**
+   * Agents on saved SSH machines (`herdr --machine`). Set only for the remote provider: every binding of a provider with
+   * `machines` names a machine, and a provider without it refuses one, so a chat never changes machine.
+   */
+  machines?: RemoteMachinesHook;
+}
+
+export interface RemoteMachinesHook {
+  /** The forwarded request for one saved machine (server/herdr/machines.ts). */
+  request(machineId: string): HerdrRequestFn;
+  /** Provider status: whether the herdr CLI and its saved machines can be read. */
+  status(): Promise<{ available: true; diagnostic?: string } | { available: false; diagnostic: string }>;
+  /** Reconcile poll period for remote chats (each poll is a few SSH round trips). */
+  pollIntervalMs?: number;
 }
 
 const BindOptionSchema = z.object({ terminalId: z.string().min(1), paneId: z.string().optional(),
+  /** Saved SSH machine id, for an agent on another machine; only the remote provider accepts it. */
+  machine: z.string().min(1).max(200).regex(/^[^-\s]/, "machine must be a saved machine id or label").optional(),
   /** Opt this binding into shell input: prompt text may run as commands in a plain shell pane. Default false. */
   allowShell: z.boolean().optional() });
 
@@ -69,6 +87,10 @@ export function createHerdrProvider(
     description: `Chat with an existing Herdr-managed ${adapter.label} agent`,
     ...(adapter.icon ? { icon: adapter.icon } : {}),
     async status() {
+      if (hooks.machines) {
+        try { return await hooks.machines.status(); }
+        catch (error) { return { available: false, diagnostic: `Other Herdr machines can't be listed: ${String(error)}` }; }
+      }
       try {
         const herdr = await client();
         const result = await checkHerdrStatus(herdr, adapter.herdrIntegration);
@@ -95,7 +117,29 @@ export function createHerdrProvider(
       const emit = (event: ProviderEvent) => { if (!closed) for (const listener of listeners) listener(event); };
       // Each session pins the socket and Herdr session it opened on: a settings change applies to new
       // operations only and never moves an open chat to another Herdr daemon (P3.7A).
-      const sessionDeps = async (): Promise<SessionDeps & { socketPath: string }> => {
+      const machineMismatch = (machine: string | undefined): void => {
+        if (machine && !hooks.machines) throw new Error(`This agent runs on another Herdr machine; ${adapter.label} (Herdr) chats use this machine's Herdr only. Open it from its machine section on the Herdr screen.`);
+        if (!machine && hooks.machines) throw new Error(`${adapter.label} (Herdr) chats are for agents on other Herdr machines; open this agent from the Herdr screen's local section.`);
+      };
+      const sessionDeps = async (machine?: string): Promise<SessionDeps & { socketPath: string }> => {
+        if (machine && hooks.machines) {
+          // A remote session is pinned to its machine; the claim key keeps it apart from every local socket.
+          const request: SessionDeps["request"] = hooks.machines.request(machine);
+          return {
+            socketPath: `herdr-machine:${machine}`,
+            adapter,
+            listAgents: async (signal?: AbortSignal) => listPaneTargets(request, { signal }),
+            request,
+            subscribe: async (_subscriptions: SubscriptionDescriptor[], options?: { signal?: AbortSignal }) => pollOnlySubscription(options?.signal),
+            emit,
+            modelCache,
+            getHerdrSession: () => null,
+            shellRevoked: () => false,
+            routesNewWork: (kind) => resolver.select(kind) === adapter,
+            ...(hooks.machines.pollIntervalMs ? { pollIntervalMs: hooks.machines.pollIntervalMs } : {}),
+            ...(hooks.bindHistoryDelayMs !== undefined ? { bindHistoryDelayMs: hooks.bindHistoryDelayMs } : {}),
+          };
+        }
         const socketPath = await getSocketPath();
         const herdr = new HerdrClient(socketPath);
         const herdrSession = hooks.getHerdrSession?.() ?? null;
@@ -170,7 +214,8 @@ export function createHerdrProvider(
             return;
           }
           case "sessions": {
-            if (hooks.isEnabled && !(await hooks.isEnabled())) {
+            // Remote agents are opened from the Herdr screen's machine sections, not from Paseo's import list.
+            if (hooks.machines || (hooks.isEnabled && !(await hooks.isEnabled()))) {
               emit({ type: "sessions", requestId: input.requestId, sessions: [] });
               return;
             }
@@ -212,7 +257,8 @@ export function createHerdrProvider(
               if (bindOption !== undefined) {
                 const parsed = BindOptionSchema.safeParse(bindOption);
                 if (!parsed.success) throw new Error("Invalid herdrBind option: expected { terminalId, paneId? }");
-                const deps = await sessionDeps();
+                machineMismatch(parsed.data.machine);
+                const deps = await sessionDeps(parsed.data.machine);
                 if (closed) return;
                 const allowShell = parsed.data.allowShell === true;
                 if (allowShell && !adapter.shell) throw new Error(`${adapter.label} conversations cannot take shell input`);
@@ -229,7 +275,7 @@ export function createHerdrProvider(
                 if (allowShell && agent.agent) throw new Error(`Herdr detects ${agent.agent} in terminal ${parsed.data.terminalId}; shell input applies only to plain shell panes`);
                 // New binding: route by kind, so a specific adapter wins over this one even if it is the fallback.
                 if (resolver.select(agent.agent) !== adapter) throw new Error(`The Herdr agent in terminal ${parsed.data.terminalId} is not a ${adapter.label} agent`);
-                const binding = bindingOf(agent, adapter, deps.getHerdrSession?.() ?? null, { allowShell, ...(allowShellEpoch !== null ? { allowShellEpoch } : {}) });
+                const binding = bindingOf(agent, adapter, deps.getHerdrSession?.() ?? null, { allowShell, ...(allowShellEpoch !== null ? { allowShellEpoch } : {}), ...(parsed.data.machine ? { machine: parsed.data.machine } : {}) });
                 if (sessions.has(input.sessionId)) throw new Error("Session already open");
                 const session = register(input.sessionId, binding, deps);
                 if (!session) return;
@@ -288,10 +334,11 @@ export function createHerdrProvider(
               return;
             }
             const binding = parseBinding(input.persistence, adapter);
-            const deps = await sessionDeps();
+            machineMismatch(binding.machine);
+            const deps = await sessionDeps(binding.machine);
             if (closed) return;
             const target = deps.getHerdrSession?.() ?? null;
-            if (binding.herdrSession !== target) {
+            if (!binding.machine && binding.herdrSession !== target) {
               const name = (session: string | null) => (session ? `Herdr session "${session}"` : "the default Herdr session");
               throw new Error(`This conversation belongs to ${name(binding.herdrSession)}, but the Herdr plugin now targets ${name(target)}. Change the plugin's Herdr settings back to reopen it.`);
             }

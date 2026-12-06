@@ -13,6 +13,10 @@ export const OVERVIEW_SCREEN_ID = "herdr-overview";
 export const OVERVIEW_QUERY_KEY = ["herdr", "overview"] as const;
 export const TARGET_QUERY_KEY = ["herdr", "target"] as const;
 export const OVERVIEW_REFETCH_MS = 4000;
+/** The other machines' list; its own query so a slow machine never delays the local list. */
+export const MACHINES_QUERY_KEY = ["herdr", "machines"] as const;
+export const MACHINES_REFETCH_MS = 5000;
+export const MACHINE_LIST_QUERY_KEY = ["herdr", "machines", "saved"] as const;
 
 const STATUS_LABELS: Record<HerdrAgentStatus, string> = {
   idle: "Idle",
@@ -232,11 +236,13 @@ export interface RowActions {
 }
 
 export function rowActions(
-  agent: { plain: boolean; isShell: boolean; paseoAgentId: string | null; provider: string | null; cwd: string | null; attach: unknown; canRestart: boolean },
+  agent: { plain: boolean; isShell: boolean; paseoAgentId: string | null; provider: string | null; cwd: string | null; attach: unknown; canRestart: boolean;
+    machine?: string | null; chatCwd?: string | null },
   opts: { shellInput: boolean; canNavigate: boolean },
 ): RowActions {
   const { canNavigate, shellInput } = opts;
-  const hasCwd = Boolean(agent.cwd);
+  // The folder a chat is filed under: a remote pane's own `cwd` is a path on the other machine, so its `chatCwd` counts.
+  const hasCwd = Boolean(agent.machine ? agent.chatCwd : agent.chatCwd ?? agent.cwd);
   return {
     openAgent: !canNavigate ? null : agent.paseoAgentId ? "open" : !agent.plain && agent.provider && hasCwd ? "bind" : null,
     openTerminal: Boolean(canNavigate && agent.attach && hasCwd),
@@ -402,4 +408,53 @@ export function companionBanner(companion: CompanionStatus | undefined, piEnable
 /** The text "Copy diagnostics" puts on the clipboard (and shows when the clipboard isn't available). */
 export function diagnosticsText(diagnostics: Diagnostics): string {
   return JSON.stringify(diagnostics, null, 2);
+}
+
+/** "12 s ago", "4 min ago", "3 h ago": how old a machine's listing is, from the daemon's own clock. */
+export function ageText(updatedAt: string, serverNow: string): string {
+  const seconds = Math.max(0, Math.round((Date.parse(serverNow) - Date.parse(updatedAt)) / 1000));
+  if (!Number.isFinite(seconds)) return "";
+  if (seconds < 90) return `${seconds} s ago`;
+  if (seconds < 90 * 60) return `${Math.round(seconds / 60)} min ago`;
+  return `${Math.round(seconds / 3600)} h ago`;
+}
+
+/**
+ * The status line under a machine's name. `tone` picks the colour: a machine that answers normally is muted, a slow one a
+ * warning, an offline one an error.
+ */
+export function machineStatusText(machine: { status: "online" | "slow" | "offline" | "checking"; error: string | null; updatedAt: string | null; version: string | null },
+  serverNow: string): { text: string; tone: "muted" | "warning" | "danger" } {
+  const age = machine.updatedAt ? ageText(machine.updatedAt, serverNow) : "";
+  switch (machine.status) {
+    case "online":
+      return remoteVersionOld(machine.version)
+        ? { text: `Online, Herdr ${machine.version} (chats need 0.9.3 or newer there)`, tone: "warning" }
+        : { text: `Online${machine.version ? `, Herdr ${machine.version}` : ""}`, tone: "muted" };
+    case "checking":
+      return { text: "Checking…", tone: "muted" };
+    case "slow":
+      return { text: `Slow to answer; showing the list from ${age}`, tone: "warning" };
+    case "offline":
+      return {
+        text: machine.updatedAt
+          ? `Offline: ${machine.error ?? "no answer"}. Showing the last list, from ${age}.`
+          : `Offline: ${machine.error ?? "no answer"}`,
+        tone: "danger",
+      };
+  }
+}
+
+/** The excluded-machine list after one machine's switch moved: included = not in the list. Order kept, no duplicates. */
+export function toggleExcluded(excluded: readonly string[], id: string, include: boolean): string[] {
+  const rest = excluded.filter((entry) => entry !== id);
+  return include ? rest : [...rest, id];
+}
+
+/** A remote Herdr older than the plugin's minimum (0.9.3): its list shows, but prompts and reads may not match. Unknown or odd versions are not flagged. */
+export function remoteVersionOld(version: string | null): boolean {
+  const match = version ? /^(\d+)\.(\d+)\.(\d+)/.exec(version) : null;
+  if (!match) return false;
+  const [major, minor, patch] = match.slice(1).map(Number) as [number, number, number];
+  return major === 0 && (minor < 9 || (minor === 9 && patch < 3));
 }

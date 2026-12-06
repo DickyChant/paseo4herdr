@@ -116,6 +116,15 @@ export const overviewAgentSchema = z.object({
     ttlSec: z.number().int().positive(),
     ttlKnown: z.boolean(),
   }).nullable().default(null),
+  /** The saved SSH machine (`herdr machine list` id) this pane runs on; null = the local Herdr. Set only in `herdr.machines.overview`. */
+  machine: z.string().max(200).nullable().default(null),
+  /** Machine rows: the label of that machine, for chat titles. */
+  machineLabel: z.string().max(200).nullable().default(null),
+  /**
+   * The local folder a new Paseo chat for this pane is filed under. Null = `cwd`. Remote panes set it (the daemon user's home):
+   * their `cwd` is a path on the other machine.
+   */
+  chatCwd: z.string().max(4096).nullable().default(null),
 });
 export type OverviewAgent = z.infer<typeof overviewAgentSchema>;
 
@@ -248,7 +257,8 @@ export const herdrAgentRestartRpc = defineRpc({
  */
 export const herdrChatReadyRpc = defineRpc({
   name: "herdr.chat.ready",
-  input: z.object({ terminalId: z.string() }),
+  /** `machine`: the saved SSH machine of a remote pane; absent = the local Herdr. */
+  input: z.object({ terminalId: z.string(), machine: z.string().optional() }),
   output: z.object({ flushed: z.number().int() }),
 });
 
@@ -354,5 +364,62 @@ export const herdrFoldersSuggestRpc = defineRpc({
     /** Absolute, normalised form of the query (`~` expanded); null when it isn't an absolute path. */
     resolved: z.string().nullable(),
     folders: z.array(folderSuggestionSchema),
+  }),
+});
+
+/**
+ * Herdr's saved SSH machines, as the Herdr screen lists them (`herdr --machine <id> api snapshot`, one SSH round trip per
+ * machine). `online`: the last refresh succeeded. `slow`: a refresh is still running past the answer's deadline, so the
+ * workspaces are the last good ones. `offline`: the last refresh failed; `workspaces` are the last good ones (or empty) and
+ * `error` says why. `checking`: the first refresh is still running. A slow or offline machine never delays the others.
+ */
+export const machineStatusSchema = z.enum(["online", "slow", "offline", "checking"]);
+export type MachineStatus = z.infer<typeof machineStatusSchema>;
+
+export const overviewMachineSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  /** The SSH target the machine was saved with, for the attach hint; null when Herdr didn't say. */
+  target: z.string().nullable(),
+  status: machineStatusSchema,
+  error: z.string().nullable(),
+  /** ISO, when the shown workspaces were read; null = never read. */
+  updatedAt: z.string().max(40).nullable(),
+  /** Herdr's version on that machine, from its last snapshot. */
+  version: z.string().nullable(),
+  workspaces: z.array(overviewWorkspaceSchema),
+});
+export type OverviewMachine = z.infer<typeof overviewMachineSchema>;
+
+export const herdrMachinesOverviewRpc = defineRpc({
+  name: "herdr.machines.overview",
+  input: z.object({}),
+  output: z.object({
+    /** The "Show other machines" setting; false = nothing is listed and no machine is contacted. */
+    showRemote: z.boolean(),
+    /** Why the saved machines couldn't be listed (no `herdr` on PATH, CLI failure); null when fine. */
+    error: z.string().nullable(),
+    /** Included machines, in `herdr machine list` order. */
+    machines: z.array(overviewMachineSchema),
+    /** ISO, the daemon's clock when it built this answer. */
+    serverNow: z.string(),
+    /** Linking remote agents to Paseo chats failed; agents still show. */
+    chatError: z.string().nullable(),
+  }),
+});
+
+/** The saved machines for the settings screen: local only (`herdr machine list --json`), never contacts a machine. */
+export const herdrMachinesListRpc = defineRpc({
+  name: "herdr.machines.list",
+  input: z.object({}),
+  output: z.object({
+    error: z.string().nullable(),
+    machines: z.array(z.object({
+      id: z.string(),
+      label: z.string(),
+      target: z.string().nullable(),
+      /** Herdr's own enabled flag (`herdr machine disable` turns it off); a disabled machine is never contacted. */
+      enabled: z.boolean(),
+    })),
   }),
 });

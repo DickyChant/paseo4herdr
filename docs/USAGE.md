@@ -18,6 +18,7 @@ The screen shows, top to bottom:
 | **Open existing terminal** | At the top. A picker of Herdr terminals only (panes with no agent), filterable the same way. Picking one opens it as a Paseo terminal running `herdr terminal attach`. |
 | **Start a chat** | A folder field plus **New agent**, for a folder that has no workspace yet. It opens a new Herdr workspace in that folder and works on its first pane, like **New agent in this workspace**. Hidden when Herdr is unreachable. |
 | **New workspace** | A folder field, an optional label, and **Create workspace**. Creates an empty Herdr workspace (not focused in Herdr); the label defaults to the folder's name. |
+| Machine sections | Below the local cards, one section per saved SSH machine of Herdr (`herdr machine list`), titled with its name and its state, then its workspaces as cards. Shown only when Herdr has saved machines; the local cards then sit under **This machine**. See [Agents on other machines](#agents-on-other-machines). |
 | **Connection** | The effective Herdr target (socket, session, whether auto-start is on), the Herdr version when connected, and "(auto-started by Paseo)" when Paseo started the Herdr server. |
 
 ### Agent rows
@@ -50,6 +51,27 @@ Actions are buttons in the row; nothing sits behind a per-row menu. **Compact** 
 
 - Pi agents use **Pi (Herdr)**. Claude Code, Codex, Cursor CLI and DSH agents use **Claude Code (Herdr)**, **Codex (Herdr)**, **Cursor (Herdr)** and **DSH (Herdr)**, which show the agent's own conversation (see [Claude Code, Codex, Cursor and DSH](#claude-code-codex-cursor-and-dsh)). Other detected agents use **Generic (Herdr)**, which shows screen samples.
 - If creating the chat fails, the row shows "Couldn't open a chat: …".
+
+## Agents on other machines
+
+Herdr can reach other computers over SSH as **saved machines** (`herdr machine add`, listed by `herdr machine list`). The Herdr screen lists the agents on those machines below the local ones, one section per machine, with the same cards, rows, sorting and **Compact / Expanded** view. The plugin reads each machine with `herdr --machine <machine> api snapshot` (one SSH round trip for the whole machine) on the daemon host; Herdr's local socket has no machine parameter. The list of other machines refreshes every 5 seconds on its own, so a slow machine never holds up the local list.
+
+Each section's title line says how the machine answered:
+
+| State | Meaning |
+|---|---|
+| **Online, Herdr 0.9.4** | The last read worked. A Herdr older than 0.9.3 there is shown in warning tone ("chats need 0.9.3 or newer there"). |
+| **Checking…** | The first read is still running; nothing is listed yet. |
+| **Slow to answer; showing the list from 30 s ago** | A read has taken longer than the screen waits (2.5 s); the previous list stays, and the read keeps going in the background. |
+| **Offline: … Showing the last list, from 5 min ago.** | The last read failed or got no answer within 10 s. The reason is Herdr's own (for example "remote Herdr server is stopped or incompatible") or "No answer within 10 s". The last good list stays on screen. An offline machine is tried again after 20 seconds, not on every refresh. |
+
+**Opening a chat.** Tap a remote agent, or its **Open agent** button. The chat uses **Remote (Herdr)** whatever the agent is (Claude Code, Codex, Pi or any other kind): it works like [Generic](#generic-screen-samples), with the agent's terminal text read by `herdr --machine <machine> pane read`, prompts sent by `herdr --machine <machine> agent prompt`, and **Stop** sending `esc` with `herdr --machine <machine> pane send-keys`. Its title ends with ` · <machine>`, and it is filed under your home folder on the daemon host, because the agent's folder is a path on the other computer (so an agent whose folder Herdr doesn't report can still be opened). When the agent in a terminal is restarted or replaced (another process in the pane), its old chat goes read-only and the row no longer links it: **Open agent** attaches a new chat to the new process. The list checks this with one `herdr --machine <machine> pane process-info` per terminal that has a remote chat, only for machines that just answered. An open remote chat checks its agent every 4 seconds (three `herdr --machine` calls); if the machine stops answering, input is suspended like any lost Herdr connection.
+
+**What is not available for remote agents:** their own transcripts (messages, tool calls) are not read, only terminal text; nothing is started, restarted or created on other machines (no **New agent in this workspace**, **Restart** or shell input); remote plain terminals are listed but have no chat; **Open in terminal** is not offered (Herdr does not forward an interactive attach; the copyable command is `herdr --remote <target>`); remote agents are not in **Open existing agent** or in Paseo's **Import session** list; duplicate-chat cleanup is local only.
+
+**Choosing machines.** **Settings → Plugins → herdr-harness → Other machines**: **Show other machines** (on by default) and one switch per saved machine. Every saved, enabled machine is included by default, including machines saved later. A machine switched off is not contacted at all, and with **Show other machines** off no machine is contacted: the setting is checked before every `herdr --machine` call, so an open chat with a switched-off machine stops reading it too, shows the lost-connection notice, and refuses prompts with "Machine … is switched off in the Herdr plugin settings (Other machines) …" until the machine is switched on again. A setting that can't be read counts as the default (every machine on). A machine disabled in Herdr (`herdr machine disable`) is never contacted and its switch is greyed. Stored per host (`herdr-machines`).
+
+The plugin never starts, stops or replaces a Herdr server on another machine: `herdr --machine` forwards one request to a server that is already running.
 
 ## Only Herdr items are listed
 
@@ -168,6 +190,7 @@ Open **Herdr settings** from the command center, or use **Settings → Plugins �
 | **Enable Pi agents** | On by default for new installs. Turning it off hides Pi agents from discovery and disables new Pi imports and launches. Existing open chats can finish or stop. |
 | **Herdr session** | A named Herdr session; empty means the default session. |
 | **Herdr socket path** | An explicit socket path. Overrides everything else when set. |
+| **Other machines** | **Show other machines** and one switch per saved SSH machine; see [Agents on other machines](#agents-on-other-machines). |
 
 On upgrade from `v0.1.x`, stored `enableOmp: false` keeps Pi disabled unless an explicit `enablePi` value is present. Old `herdr-omp` bindings keep their original identity and cannot reconnect through Pi or Generic.
 
@@ -214,6 +237,7 @@ By default a plain shell pane is refused. A conversation can be opted into **she
 - Pi, Claude Code, Codex, Cursor and DSH have transcript replay (see [Claude Code, Codex, Cursor and DSH](#claude-code-codex-cursor-and-dsh) for their limits). For other agents detected by Herdr, Generic shows an initial screen sample, at most one fresh sample per observed turn end, and your Paseo prompts. Open the terminal for other agent controls. Plain shells require [shell opt-in](#shell-input-opt-in-off-by-default).
 - Only plain-text messages can be sent from Paseo.
 - If an agent disappears from Herdr, its chat goes read-only; a new chat is needed for any agent that replaces it.
+- Agents on other machines are terminal text only (see [Agents on other machines](#agents-on-other-machines)). Their process identity is the pid plus the command line and shell Herdr reports, because `/proc` and `ps` on the other machine can't be read through Herdr: a replacement with the same pid, command line and shell would not be noticed.
 
 ### Generic screen samples
 

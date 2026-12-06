@@ -7,10 +7,11 @@ import type { OverviewAgent } from "../shared/rpc.js";
 export interface AttachSpec { command: string; args: string[] }
 
 type Paseo = PluginClientContext["paseo"];
-type Ready = (input: { terminalId: string }) => Promise<unknown>;
+type Ready = (input: { terminalId: string; machine?: string }) => Promise<unknown>;
 
 /** A pane the screen can bind a chat to. `plain` is a pane with no detected agent (a shell): it binds as shell input. */
-export type BindTarget = Pick<OverviewAgent, "terminalId" | "paneId" | "provider" | "cwd"> & { plain?: boolean };
+export type BindTarget = Pick<OverviewAgent, "terminalId" | "paneId" | "provider" | "cwd"> & { plain?: boolean } &
+  Partial<Pick<OverviewAgent, "machine" | "machineLabel" | "chatCwd">>;
 
 /** A new pane Herdr just opened (a plain shell), as `herdr.pane.create` and `herdr.workspace.create` report it. */
 export interface NewPane {
@@ -51,17 +52,25 @@ export async function openHerdrTerminal(paseo: Paseo, target: { cwd: string | nu
  * which the server refuses unless the plugin setting allows it.
  */
 export async function bindHerdrChat(paseo: Paseo, ready: Ready, agent: BindTarget, title: string): Promise<string> {
-  if (!agent.provider || !agent.cwd) throw new Error("This agent can't be opened in Paseo");
-  const workspace = await paseo.workspaces.open(agent.cwd);
+  // A remote pane's `cwd` is a path on the other machine: its chat is filed under the local folder the server chose.
+  const folder = agent.machine ? agent.chatCwd : agent.chatCwd ?? agent.cwd;
+  if (!agent.provider || !folder) throw new Error("This agent can't be opened in Paseo");
+  const workspace = await paseo.workspaces.open(folder);
+  const machine = agent.machine ?? undefined;
   const chat = await workspace.agents.create({
-    title,
+    title: machine ? remoteChatTitle(title, agent.machineLabel ?? machine) : title,
     config: {
       provider: `${agent.provider}/${NATIVE_DEFAULT_MODEL}`,
-      options: { [HERDR_BIND_OPTION]: { terminalId: agent.terminalId, paneId: agent.paneId, ...(agent.plain ? { allowShell: true } : {}) } },
+      options: { [HERDR_BIND_OPTION]: { terminalId: agent.terminalId, paneId: agent.paneId, ...(agent.plain ? { allowShell: true } : {}), ...(machine ? { machine } : {}) } },
     },
   });
-  await ready({ terminalId: agent.terminalId }).catch(() => undefined);
+  await ready({ terminalId: agent.terminalId, ...(machine ? { machine } : {}) }).catch(() => undefined);
   return chat.id;
+}
+
+/** A remote chat's title names its machine, since all of them share one local folder. */
+export function remoteChatTitle(title: string, machineLabel: string): string {
+  return `${title} · ${machineLabel}`;
 }
 
 /**

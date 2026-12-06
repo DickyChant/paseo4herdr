@@ -21,6 +21,7 @@ These fixes apply to `v0.2.0-alpha.1`. Look up the message or symptom below. For
 | Pi is waiting for a response in its terminal | [Extension dialogs](#extension-dialogs) |
 | Open in terminal is missing | [Open in terminal is missing](#open-in-terminal-is-missing) |
 | A Claude Code, Codex, Cursor or DSH chat stays empty or shows another conversation | [Transcript agent chat is empty or wrong](#transcript-agent-chat-is-empty-or-wrong) |
+| A machine section says "Offline: …" or "Slow to answer", "Other Herdr machines can't be listed: …", or no machine sections appear | [Other machines](#other-machines) |
 
 ## Agent is read-only
 
@@ -199,6 +200,22 @@ Claude Code, Codex, Cursor and DSH chats read the agent's own session file ([how
 - **"Paseo could not read …'s session file: …"** The file exists but could not be read (permissions, or for DSH a Node older than 22.15 on the daemon host). The chat tries again on every refresh.
 - **"… moved to another session"** The agent switched session in its pane (`/clear`, `/new`, `/resume`); the new session's messages follow in the same chat.
 - **Tool calls without output (Cursor).** Tool results come from Cursor's `store.db`, read with `node:sqlite`; on a daemon Node older than 22.13 only the transcript is read, which has none.
+
+## Other machines
+
+The machine sections come from `herdr machine list` and `herdr --machine <machine> api snapshot`, run by the Paseo daemon (see [Agents on other machines](USAGE.md#agents-on-other-machines)). Try the same commands in a terminal on the daemon host.
+
+| Message | Cause | Fix |
+|---|---|---|
+| No machine sections | Herdr has no saved machines, **Show other machines** is off, or every machine is switched off. | `herdr machine list`; check **Settings → Plugins → herdr-harness → Other machines**. |
+| "Other Herdr machines can't be listed: The herdr command was not found on the Paseo daemon's PATH, …" | The daemon's `PATH` has no `herdr`. | Start the daemon with `herdr` on its `PATH`. |
+| "Offline: remote Herdr server is stopped or incompatible …" | Herdr isn't running on that machine, or its version can't take forwarded requests. | Start Herdr there (for example `herdr --remote <machine>` from a terminal). The plugin never starts it. |
+| "Offline: No answer within 10 s (herdr api snapshot)" | SSH didn't connect or the machine is asleep. | `herdr machine status <machine>`; `herdr machine reconnect <machine>` if it needs you to log in again. |
+| "Slow to answer; showing the list from …" | The read takes longer than 2.5 s. | Nothing to do; the list updates when the read finishes. |
+| "Online, Herdr 0.9.1 (chats need 0.9.3 or newer there)" | An older Herdr on that machine. | Update Herdr there; the list shows, but chats may fail. |
+| "Machine … is switched off in the Herdr plugin settings (Other machines), …" | The chat's machine is switched off, or **Show other machines** is off. | Switch it on in **Settings → Plugins → herdr-harness → Other machines**; the chat reconnects at its next check. |
+| "This agent runs on another Herdr machine; …" | A remote binding reached a local provider (a hand-made bind option). | Open the agent from its machine section. |
+| A remote chat shows only the screen | By design: remote chats are Generic (terminal text). | Open the agent on its machine for its full transcript. |
 
 ## Verify the install
 

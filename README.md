@@ -4,7 +4,7 @@ Forked from https://github.com/sdananjay/paseo-herdr
 
 A [Paseo](https://paseo.sh) plugin for chatting with [Pi](https://github.com/earendil-works/pi), Claude Code, Codex, Cursor CLI, DSH and other agents running in [Herdr](https://herdr.dev) terminal sessions.
 
-The agent keeps running in its Herdr pane. The **Herdr** screen lists live agents and terminals. **Pi (Herdr)** replays Pi's conversation and supports remote prompts, model and thinking controls, and Stop. **Claude Code (Herdr)**, **Codex (Herdr)**, **Cursor (Herdr)** and **DSH (Herdr)** show the agent's own conversation (messages, reasoning, tool calls and results) read from its session file, with prompts and Stop through Herdr. **Generic (Herdr)** uses sampled terminal output for other detected agents.
+The agent keeps running in its Herdr pane. The **Herdr** screen lists live agents and terminals. **Pi (Herdr)** replays Pi's conversation and supports remote prompts, model and thinking controls, and Stop. **Claude Code (Herdr)**, **Codex (Herdr)**, **Cursor (Herdr)** and **DSH (Herdr)** show the agent's own conversation (messages, reasoning, tool calls and results) read from its session file, with prompts and Stop through Herdr. **Generic (Herdr)** uses sampled terminal output for other detected agents. Agents on Herdr's saved SSH machines (`herdr machine list`) are listed too, per machine, and open in **Remote (Herdr)** with terminal text, prompts and Stop over `herdr --machine` (see [Agents on other machines](docs/USAGE.md#agents-on-other-machines)).
 
 > **Alpha.** Expect rough edges. Please [open an issue](https://github.com/frdminc/paseo4herdr/issues) with the output of `paseo plugin logs herdr-harness` when something breaks.
 
@@ -27,7 +27,7 @@ The agent keeps running in its Herdr pane. The **Herdr** screen lists live agent
 |---|---|
 | [`docs/USAGE.md`](docs/USAGE.md) | Day-to-day use: the Herdr screen, importing and starting agents, terminal dialogs, Stop, settings |
 | [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) | Symptoms, fixes, logs, companion verification and uninstall |
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Contributors: module map, the three seams, turn lifecycle, companion install, running the tests |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Contributors: module map, the four seams, turn lifecycle, companion install, running the tests |
 | [`plugin/OVERVIEW.md`](plugin/OVERVIEW.md) | The short description Paseo shows for the plugin, with its current limits |
 
 ## Requirements

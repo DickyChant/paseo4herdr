@@ -132,6 +132,8 @@ export interface HerdrChat {
   lastActivityAt: string;
   /** The foreground process the chat was bound to, when the session had validated one (pane-mode liveness). */
   occupant?: { pid: number; tty: string | null };
+  /** The saved SSH machine of a remote chat (provider `herdr-remote`); absent = local. */
+  machine?: string;
 }
 
 /** Every unarchived Paseo chat owned by one of the registered harness providers. */
@@ -154,6 +156,7 @@ export async function herdrChats(paseo: PaseoApi, harnesses: readonly HarnessAda
           title: agent.title ?? null, cwd: agent.cwd,
           lastActivityAt: activityTime(agent.lastUserMessageAt, agent.updatedAt),
           ...(binding.occupant ? { occupant: { pid: binding.occupant.pid, tty: binding.occupant.tty } } : {}),
+          ...(binding.machine ? { machine: binding.machine } : {}),
         };
         const seen = chats.get(chat.agentId);
         if (!seen || timestamp(chat.lastActivityAt) > timestamp(seen.lastActivityAt)) chats.set(chat.agentId, chat);
@@ -167,7 +170,7 @@ export async function herdrChats(paseo: PaseoApi, harnesses: readonly HarnessAda
   return [...chats.values()];
 }
 
-const chatKey = (herdrSession: string | null, terminalId: string) => `${herdrSession ?? ""}\0${terminalId}`;
+export const chatKey = (herdrSession: string | null, terminalId: string) => `${herdrSession ?? ""}\0${terminalId}`;
 const timestamp = (iso: string) => Date.parse(iso) || 0;
 const newestFirst = (a: HerdrChat, b: HerdrChat) => timestamp(b.lastActivityAt) - timestamp(a.lastActivityAt) || a.agentId.localeCompare(b.agentId);
 
@@ -177,14 +180,14 @@ function activityTime(userMessageAt: string | null | undefined, updatedAt: strin
 }
 
 /** The foreground process of terminals hosting a pane-mode chat that bound a process; `null` when Herdr could not say. */
-type PaneProcesses = ReadonlyMap<string, PaneProcessInfo | null>;
+export type PaneProcesses = ReadonlyMap<string, PaneProcessInfo | null>;
 
 /**
  * Pane-mode bindings carry no native session ref, so the persisted occupant is the only evidence that the
  * agent in the terminal is still the one the chat was bound to. Reads one `pane.process_info` per such
  * terminal; a terminal nobody bound a process to costs nothing.
  */
-async function paneProcesses(
+export async function paneProcesses(
   chats: readonly HerdrChat[],
   agents: ReadonlyMap<string, AgentInfo>,
   target: HerdrTarget,
@@ -528,6 +531,9 @@ export function registerManagementRpcs(server: Pick<PluginServerContext, "handle
                 lastAssistantAt: fact.summary.lastAssistantAt,
                 model,
                 cache: cacheInfo(model, fact.summary),
+                machine: null,
+                machineLabel: null,
+                chatCwd: null,
               };
             }),
           }));
@@ -619,7 +625,8 @@ export function registerManagementRpcs(server: Pick<PluginServerContext, "handle
     return (deps.restart ?? restartAgent)({ request: (method, params) => request(socket, method, params) }, adapter, { terminalId, paneId });
   });
 
-  server.handle(herdrChatReadyRpc, async ({ terminalId }) => {
+  server.handle(herdrChatReadyRpc, async ({ terminalId, machine }) => {
+    if (machine) return { flushed: deps.boundSessions?.flushHistory(null, terminalId, machine) ?? 0 };
     const { target } = await deps.readTarget();
     return { flushed: deps.boundSessions?.flushHistory(target.herdrSession, terminalId) ?? 0 };
   });

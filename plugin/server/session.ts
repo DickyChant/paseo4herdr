@@ -58,6 +58,8 @@ export interface SessionDeps {
   shellRevoked?: (agentId: string) => boolean;
   /** Tests: replaces the real timer between approval polls. Must resolve on abort. */
   approvalSleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+  /** Reconcile poll period (default 2000 ms). Remote sessions poll less often: each poll is a few SSH round trips. */
+  pollIntervalMs?: number;
 }
 /**
  * Paseo subscribes to a created session only after registering it, and drops rows emitted before that
@@ -226,11 +228,14 @@ export class HerdrHarnessSession {
   async bind(config: ProviderSessionConfig, requestId?: string): Promise<void> {
     await this.open(config, "replay-live", requestId);
     if (this.isAborted) return;
-    const { herdrSession, agentName } = this.state.binding;
+    const { herdrSession, agentName, machine } = this.state.binding;
     const readonly = this.state.outcome === "readonly";
     this.emit({ type: "session.notice", sessionId: this.sessionId, notice: {
       id: "attach", severity: "info", title: `Opened a running ${this.adapter.label} agent`,
-      description: `This conversation is attached to an agent that keeps running in Herdr if you close it. Earlier messages are shown with the time this conversation was opened.`
+      description: machine
+        ? `This conversation is attached to an agent that keeps running in Herdr on another machine if you close it. It shows the agent's terminal text, read over SSH with herdr --machine; prompts and Stop go through Herdr there.`
+          + (readonly ? " This conversation is read-only." : "")
+        : `This conversation is attached to an agent that keeps running in Herdr if you close it. Earlier messages are shown with the time this conversation was opened.`
         + (agentName ? ` Attach from a terminal with: ${attachCommand(herdrSession, agentName)}` : "")
         + (readonly ? ". This conversation is read-only." : ""),
     } });

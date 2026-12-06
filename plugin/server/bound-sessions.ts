@@ -6,7 +6,7 @@ export class BoundSessions {
   add(session: HerdrHarnessSession): void { this.sessions.add(session); }
   delete(session: HerdrHarnessSession): void { this.sessions.delete(session); }
   /** Send any held history for chats bound to this agent (`herdr.chat.ready`). */
-  flushHistory(herdrSession: string | null, terminalId: string): number {
+  flushHistory(herdrSession: string | null, terminalId: string, machine: string | null = null): number {
     let flushed = 0;
     for (const session of this.sessions) {
       if (session.isAborted) {
@@ -14,7 +14,7 @@ export class BoundSessions {
         continue;
       }
       const { binding } = session.state;
-      if (binding.herdrSession === herdrSession && binding.terminalId === terminalId) {
+      if ((binding.machine ?? null) === machine && (machine !== null || binding.herdrSession === herdrSession) && binding.terminalId === terminalId) {
         session.flushHistory();
         flushed++;
       }

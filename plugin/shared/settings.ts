@@ -84,3 +84,18 @@ export const herdrDensitySettings = defineSettings({
     expanded: z.boolean().default(false),
   }),
 });
+
+/**
+ * Which of Herdr's saved SSH machines (`herdr machine list`) the Herdr screen lists. Host-scoped. `showRemote` off hides every
+ * machine section and stops the plugin from reaching other machines for the list. `excluded` holds machine ids left out;
+ * a machine saved later is included until it is excluded, so the default is every saved, enabled machine.
+ */
+export const herdrMachineSettings = defineSettings({
+  id: "herdr-machines",
+  scope: "host",
+  version: 1,
+  schema: z.object({
+    showRemote: z.boolean().default(true),
+    excluded: z.array(z.string().max(200)).max(500).default([]),
+  }),
+});
