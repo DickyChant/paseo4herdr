@@ -20,6 +20,7 @@ These fixes apply to `v0.2.0-alpha.1`. Look up the message or symptom below. For
 | "This conversation belongs to Herdr session …" | [Chat belongs to another Herdr session](#chat-belongs-to-another-herdr-session) |
 | Pi is waiting for a response in its terminal | [Extension dialogs](#extension-dialogs) |
 | Open in terminal is missing | [Open in terminal is missing](#open-in-terminal-is-missing) |
+| A Claude Code, Codex, Cursor or DSH chat stays empty or shows another conversation | [Transcript agent chat is empty or wrong](#transcript-agent-chat-is-empty-or-wrong) |
 
 ## Agent is read-only
 
@@ -187,6 +188,17 @@ Answer Pi extension dialogs in its terminal. **Open in terminal** attaches to th
 ## Open in terminal is missing
 
 **Open in terminal** needs the daemon to find `herdr` on its `PATH` and the `herdr` CLI to reach the same socket by session name. The attach command shown in the row names only the session (`herdr --session <name> agent attach <name>` for a named one), so with a custom socket path make sure the terminal you run it in reaches the same Herdr.
+
+## Transcript agent chat is empty or wrong
+
+Claude Code, Codex, Cursor and DSH chats read the agent's own session file ([how each is found](USAGE.md#claude-code-codex-cursor-and-dsh)).
+
+- **Empty Codex chat.** Codex creates its session file at the first prompt. Send one (from Paseo or the terminal); rows appear within a few seconds.
+- **Empty DSH chat.** Only sessions of the DSH process's own folder written since it started are considered. A DSH that has not written a session since its start shows nothing until it does.
+- **"Another Codex (or DSH) agent works in this folder…"** Several agents of that kind run in the folder and Paseo cannot tell which session file is this pane's, so it shows nothing rather than another agent's conversation. Run each in its own folder or start it with `codex resume <id>` / `dsh --resume <id>`, then reopen the chat.
+- **"Paseo could not read …'s session file: …"** The file exists but could not be read (permissions, or for DSH a Node older than 22.15 on the daemon host). The chat tries again on every refresh.
+- **"… moved to another session"** The agent switched session in its pane (`/clear`, `/new`, `/resume`); the new session's messages follow in the same chat.
+- **Tool calls without output (Cursor).** Tool results come from Cursor's `store.db`, read with `node:sqlite`; on a daemon Node older than 22.13 only the transcript is read, which has none.
 
 ## Verify the install
 

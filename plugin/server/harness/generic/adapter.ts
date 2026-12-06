@@ -1,4 +1,4 @@
-import type { HarnessAdapter, PromptDelivery, ShellSupport, TranscriptLocator, TranscriptReader } from "../types.js";
+import type { HarnessAdapter, HerdrRequestFn, PromptDelivery, ShellSupport, TranscriptLocator, TranscriptReader } from "../types.js";
 import { PaneProcessInfoResultSchema, type PaneProcessInfo } from "../../herdr/schema.js";
 import { HerdrError } from "../../herdr/client.js";
 import { classifyHerdrPrompt } from "../../prompt.js";
@@ -96,6 +96,29 @@ const shellSupport: ShellSupport = {
   },
 };
 
+/**
+ * Deliver a prompt with Herdr's `agent.prompt`, which refuses an unknown agent, a blocked agent or a pane whose foreground
+ * process is not the agent before writing anything. Shared by every pane-bound adapter that types into an agent's TUI.
+ */
+export async function submitHerdrPrompt(target: { paneId: string; terminalId: string; agentKind?: string | null }, text: string,
+  { signal, request }: { signal: AbortSignal; request: HerdrRequestFn }): Promise<PromptDelivery> {
+  // Only the agent kind seen at validation counts: a reply naming another kind is not this pane's agent.
+  const expectation = { terminalId: target.terminalId, sessionRef: null, accepts: (kind: string | null | undefined) => (kind ?? null) === (target.agentKind ?? null) };
+  try {
+    return classifyHerdrPrompt(await request("agent.prompt", { target: target.paneId, text }, { signal }), undefined, expectation);
+  } catch (error) {
+    // A timeout or any error not proven to precede the write is `uncertain` and is never resent.
+    return classifyHerdrPrompt(undefined, error, expectation);
+  }
+}
+
+/** Foreground leader that can be an agent: anything but a command shell, multiplexer or `login`. */
+export function isAgentOccupant(proc: PaneProcessInfo): boolean {
+  const pgid = proc.foreground_process_group_id;
+  const leader = pgid ? proc.foreground_processes.find((candidate) => candidate.pid === pgid) : undefined;
+  return !!leader && !isNotAgent(leader);
+}
+
 export const genericAdapter: HarnessAdapter = {
   id: "generic",
   label: "Generic",
@@ -119,27 +142,15 @@ export const genericAdapter: HarnessAdapter = {
    * prompt (or disconnects), it never reads the failure as "the process was replaced".
    */
   inspectInput: async ({ pid }) => ({ pid, instanceId: await processInstanceId(pid) }),
-  submitPrompt: async (target, text, { signal, request, clientMessageId }): Promise<PromptDelivery> => {
-    // Only the agent kind seen at validation counts: a reply naming another kind is not this pane's agent.
-    const expectation = { terminalId: target.terminalId, sessionRef: null, accepts: (kind: string | null | undefined) => (kind ?? null) === (target.agentKind ?? null) };
-    let delivery: PromptDelivery;
-    try {
-      delivery = classifyHerdrPrompt(await request("agent.prompt", { target: target.paneId, text }, { signal }), undefined, expectation);
-    } catch (error) {
-      // A timeout or any error not proven to precede the write is `uncertain` and is never resent.
-      delivery = classifyHerdrPrompt(undefined, error, expectation);
-    }
-    if (delivery.type === "accepted") recordSubmittedPrompt(request, target.terminalId, text, new Date(), clientMessageId);
+  submitPrompt: async (target, text, ctx): Promise<PromptDelivery> => {
+    const delivery = await submitHerdrPrompt(target, text, ctx);
+    if (delivery.type === "accepted") recordSubmittedPrompt(ctx.request, target.terminalId, text, new Date(), ctx.clientMessageId);
     return delivery;
   },
   interruptKeys: ["esc"],
   // Esc interrupts the agents Herdr detects; with no detected kind nothing says what Esc would do, so no key is sent.
   interruptKeysFor: (kind) => kind ? ["esc"] : [],
   promptWhileWorking: "reject",
-  isOccupant: (proc: PaneProcessInfo): boolean => {
-    const pgid = proc.foreground_process_group_id;
-    const leader = pgid ? proc.foreground_processes.find((candidate) => candidate.pid === pgid) : undefined;
-    return !!leader && !isNotAgent(leader);
-  },
+  isOccupant: isAgentOccupant,
   blockedHint: "The agent needs approval in the terminal — run: herdr agent attach <target>",
 };

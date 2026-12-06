@@ -1,0 +1,409 @@
+{
+ "_comment": "Messages in Cursor CLI 2026.10.22 store.db shapes (AI SDK JSON blobs). Invented content; the system prompt and <user_info> context are placeholders. Tests write them into a SQLite store with a protobuf root listing them in order.",
+ "messages": [
+  {
+   "role": "system",
+   "content": "(system prompt placeholder)",
+   "providerOptions": {
+    "cursor": {
+     "systemPromptFingerprint": {
+      "mode": "default"
+     }
+    }
+   }
+  },
+  {
+   "role": "user",
+   "content": "<user_info>\n(placeholder)\n</user_info>",
+   "providerOptions": {
+    "cursor": {}
+   }
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "<timestamp>Sunday, Dec 6, 2026, 1:46 AM (UTC+1)</timestamp>\n<user_query>\nRun the shell command: echo hello-from-cursor > note.txt . Then reply with one word: done.\n</user_query>"
+    }
+   ],
+   "providerOptions": {
+    "cursor": {
+     "requestId": "req-1"
+    }
+   }
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "reasoning",
+     "text": "",
+     "signature": "sig-placeholder",
+     "providerOptions": {
+      "cursor": {}
+     }
+    },
+    {
+     "type": "tool-call",
+     "toolCallId": "call-00000000-0000-4000-8000-000000000001-0\nfc_00000000-0000-4000-8000-00000000000a_0",
+     "toolName": "Shell",
+     "args": {
+      "command": "echo hello-from-cursor > note.txt",
+      "description": "Write hello-from-cursor to note.txt"
+     }
+    }
+   ],
+   "id": "msg-1",
+   "providerOptions": {
+    "cursor": {
+     "modelProviderMessageId": "mp-1"
+    }
+   }
+  },
+  {
+   "role": "tool",
+   "content": [
+    {
+     "type": "tool-result",
+     "toolCallId": "call-00000000-0000-4000-8000-000000000001-0\nfc_00000000-0000-4000-8000-00000000000a_0",
+     "toolName": "Shell",
+     "result": "Exit code: 0\n\nCommand output:\n\n```\n\n```\n\nCommand completed in 158 ms.",
+     "experimental_content": [
+      {
+       "type": "text",
+       "text": "Exit code: 0\n\nCommand output:\n\n```\n\n```\n\nCommand completed in 158 ms."
+      }
+     ]
+    }
+   ],
+   "id": "call-00000000-0000-4000-8000-000000000001-0\nfc_00000000-0000-4000-8000-00000000000a_0",
+   "providerOptions": {
+    "cursor": {
+     "highLevelToolCallResult": {
+      "output": {
+       "success": {
+        "command": "echo hello-from-cursor > note.txt",
+        "interleavedOutput": "",
+        "localExecutionTimeMs": 158
+       }
+      },
+      "isError": false
+     }
+    }
+   }
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "reasoning",
+     "text": "",
+     "signature": "sig-placeholder",
+     "providerOptions": {
+      "cursor": {}
+     }
+    },
+    {
+     "type": "text",
+     "text": "done"
+    }
+   ],
+   "id": "msg-2",
+   "providerOptions": {
+    "cursor": {
+     "modelProviderMessageId": "mp-2"
+    }
+   }
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "<timestamp>Sunday, Dec 6, 2026, 1:50 AM (UTC+1)</timestamp>\n<user_query>\nDelete the build folder.\n</user_query>"
+    }
+   ],
+   "providerOptions": {
+    "cursor": {
+     "requestId": "req-2"
+    }
+   }
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "reasoning",
+     "text": "",
+     "signature": "sig-placeholder",
+     "providerOptions": {
+      "cursor": {}
+     }
+    },
+    {
+     "type": "tool-call",
+     "toolCallId": "call-2",
+     "toolName": "Shell",
+     "args": {
+      "command": "rm -rf build"
+     }
+    }
+   ],
+   "id": "msg-3",
+   "providerOptions": {
+    "cursor": {
+     "modelProviderMessageId": "mp-3"
+    }
+   }
+  },
+  {
+   "role": "tool",
+   "content": [
+    {
+     "type": "tool-result",
+     "toolCallId": "call-2",
+     "toolName": "Shell",
+     "result": "Exit code: 1\n\nCommand output:\n\n```\nrm: cannot remove 'build': Permission denied\n```",
+     "experimental_content": [
+      {
+       "type": "text",
+       "text": "Exit code: 1\n\nCommand output:\n\n```\nrm: cannot remove 'build': Permission denied\n```"
+      }
+     ]
+    }
+   ],
+   "id": "call-2",
+   "providerOptions": {
+    "cursor": {
+     "highLevelToolCallResult": {
+      "output": {
+       "success": {
+        "command": "rm -rf build",
+        "exitCode": 1
+       }
+      },
+      "isError": false
+     }
+    }
+   }
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "reasoning",
+     "text": "",
+     "signature": "sig-placeholder",
+     "providerOptions": {
+      "cursor": {}
+     }
+    },
+    {
+     "type": "tool-call",
+     "toolCallId": "call-3",
+     "toolName": "Read",
+     "args": {
+      "path": "notes/plan.md"
+     }
+    }
+   ],
+   "id": "msg-4",
+   "providerOptions": {
+    "cursor": {
+     "modelProviderMessageId": "mp-4"
+    }
+   }
+  },
+  {
+   "role": "tool",
+   "content": [
+    {
+     "type": "tool-result",
+     "toolCallId": "call-3",
+     "toolName": "Read",
+     "result": "The user rejected this tool call.",
+     "experimental_content": [
+      {
+       "type": "text",
+       "text": "The user rejected this tool call."
+      }
+     ]
+    }
+   ],
+   "id": "call-3",
+   "providerOptions": {
+    "cursor": {
+     "highLevelToolCallResult": {
+      "output": {
+       "rejected": {
+        "reason": "User rejected"
+       }
+      },
+      "isError": true
+     }
+    }
+   }
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "reasoning",
+     "text": "",
+     "signature": "sig-placeholder",
+     "providerOptions": {
+      "cursor": {}
+     }
+    },
+    {
+     "type": "text",
+     "text": "I could not delete it."
+    }
+   ],
+   "id": "msg-5",
+   "providerOptions": {
+    "cursor": {
+     "modelProviderMessageId": "mp-5"
+    }
+   }
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "<timestamp>Sunday, Dec 6, 2026, 1:52 AM (UTC+1)</timestamp>\n<user_query>\nRun the long test suite.\n</user_query>"
+    }
+   ],
+   "providerOptions": {
+    "cursor": {
+     "requestId": "req-3"
+    }
+   }
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "reasoning",
+     "text": "",
+     "signature": "sig-placeholder",
+     "providerOptions": {
+      "cursor": {}
+     }
+    },
+    {
+     "type": "tool-call",
+     "toolCallId": "call-4",
+     "toolName": "Shell",
+     "args": {
+      "command": "npm test"
+     }
+    }
+   ],
+   "id": "msg-6",
+   "providerOptions": {
+    "cursor": {
+     "modelProviderMessageId": "mp-6"
+    }
+   }
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "<timestamp>Sunday, Dec 6, 2026, 1:53 AM (UTC+1)</timestamp>\n<user_query>\nNever mind, list the files.\n</user_query>"
+    }
+   ],
+   "providerOptions": {
+    "cursor": {
+     "requestId": "req-4"
+    }
+   }
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "reasoning",
+     "text": "",
+     "signature": "sig-placeholder",
+     "providerOptions": {
+      "cursor": {}
+     }
+    },
+    {
+     "type": "tool-call",
+     "toolCallId": "call-5",
+     "toolName": "Glob",
+     "args": {
+      "glob_pattern": "*"
+     }
+    }
+   ],
+   "id": "msg-7",
+   "providerOptions": {
+    "cursor": {
+     "modelProviderMessageId": "mp-7"
+    }
+   }
+  },
+  {
+   "role": "tool",
+   "content": [
+    {
+     "type": "tool-result",
+     "toolCallId": "call-5",
+     "toolName": "Glob",
+     "result": "note.txt",
+     "experimental_content": [
+      {
+       "type": "text",
+       "text": "note.txt"
+      }
+     ]
+    }
+   ],
+   "id": "call-5",
+   "providerOptions": {
+    "cursor": {
+     "highLevelToolCallResult": {
+      "output": {
+       "success": {
+        "files": [
+         "note.txt"
+        ]
+       }
+      },
+      "isError": false
+     }
+    }
+   }
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "reasoning",
+     "text": "",
+     "signature": "sig-placeholder",
+     "providerOptions": {
+      "cursor": {}
+     }
+    },
+    {
+     "type": "text",
+     "text": "One file: note.txt."
+    }
+   ],
+   "id": "msg-8",
+   "providerOptions": {
+    "cursor": {
+     "modelProviderMessageId": "mp-8"
+    }
+   }
+  }
+ ]
+}

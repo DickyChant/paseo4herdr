@@ -1,0 +1,12 @@
+{"role":"user","message":{"content":[{"type":"text","text":"<timestamp>Sunday, Dec 6, 2026, 1:46 AM (UTC)</timestamp>\n<user_query>\nRun the shell command: echo hello-from-cursor > note.txt . Then reply with one word: done.\n</user_query>"}]}}
+{"role":"assistant","message":{"content":[{"type":"tool_use","name":"Shell","input":{"command":"echo hello-from-cursor > note.txt","description":"Write hello-from-cursor to note.txt"}}]}}
+{"role":"assistant","message":{"content":[{"type":"text","text":"done"}]}}
+{"type":"turn_ended","status":"success"}
+{"role":"user","message":{"content":[{"type":"text","text":"<timestamp>Sunday, Dec 6, 2026, 1:50 AM (UTC)</timestamp>\n<user_query>\nRead the parser and list its exports.\n[Image]\n</user_query>"}]}}
+{"role":"assistant","message":{"content":[{"type":"text","text":"Reading parser.ts first."},{"type":"tool_use","name":"Read","input":{"path":"/work/demo/parser.ts"}},{"type":"tool_use","name":"Grep","input":{"pattern":"export","path":"/work/demo"}}]}}
+{"role":"assistant","message":{"content":[{"type":"tool_use","name":"Shell","input":{"command":"sleep 100","description":"Wait"}}]}}
+{"type":"turn_ended","status":"aborted"}
+{"role":"user","message":{"content":[{"type":"text","text":"<timestamp>Sunday, Dec 6, 2026, 1:52 AM (UTC)</timestamp>\n<user_query>\nTry again.\n</user_query>"}]}}
+{"type":"turn_ended","status":"error","error":"rate limited"}
+{"type":"future_record","data":{"anything":true}}
+{"role":"assistant","message":{"content":[{"type":"te

@@ -2,17 +2,17 @@
 
 Forked from https://github.com/sdananjay/paseo-herdr
 
-A [Paseo](https://paseo.sh) plugin for chatting with [Pi](https://github.com/earendil-works/pi) and other agents running in [Herdr](https://herdr.dev) terminal sessions.
+A [Paseo](https://paseo.sh) plugin for chatting with [Pi](https://github.com/earendil-works/pi), Claude Code, Codex, Cursor CLI, DSH and other agents running in [Herdr](https://herdr.dev) terminal sessions.
 
-The agent keeps running in its Herdr pane. The **Herdr** screen lists live agents and terminals. **Pi (Herdr)** replays Pi's conversation and supports remote prompts, model and thinking controls, and Stop. **Generic (Herdr)** uses sampled terminal output for other detected agents.
+The agent keeps running in its Herdr pane. The **Herdr** screen lists live agents and terminals. **Pi (Herdr)** replays Pi's conversation and supports remote prompts, model and thinking controls, and Stop. **Claude Code (Herdr)**, **Codex (Herdr)**, **Cursor (Herdr)** and **DSH (Herdr)** show the agent's own conversation (messages, reasoning, tool calls and results) read from its session file, with prompts and Stop through Herdr. **Generic (Herdr)** uses sampled terminal output for other detected agents.
 
 > **Alpha.** Expect rough edges. Please [open an issue](https://github.com/frdminc/paseo4herdr/issues) with the output of `paseo plugin logs herdr-harness` when something breaks.
 
 ## How it works
 
-1. The plugin discovers agents through Herdr's local socket. For Pi it reads the agent's JSONL session file. For other agents it samples visible terminal output at the end of observed turns.
+1. The plugin discovers agents through Herdr's local socket. For Pi it reads the agent's JSONL session file. For Claude Code, Codex, Cursor CLI and DSH it finds and follows the agent's own session file (see [Transcript agents](docs/USAGE.md#claude-code-codex-cursor-and-dsh)). For other agents it samples visible terminal output at the end of observed turns.
 2. Prompts to Pi pass through a local Unix socket to the Pi input companion. The companion checks the process, session and installed version before sending the prompt. Prompts entered in the terminal appear in Paseo as Pi writes them to its session file.
-3. **Stop** tells the verified Pi process to abort its current turn. Answer Pi extension dialogs in its terminal. Generic uses Herdr for input and Stop.
+3. **Stop** tells the verified Pi process to abort its current turn. Answer Pi extension dialogs in its terminal. Claude Code, Codex, Cursor, DSH and Generic use Herdr for input and Stop (Esc); their approvals are answered in the terminal. No companion is installed for them.
 
 ## Quick start
 

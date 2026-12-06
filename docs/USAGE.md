@@ -48,7 +48,7 @@ Actions are buttons in the row; nothing sits behind a per-row menu. **Compact** 
 | **Import it instead** | After "Couldn't open a chat" | Opens the folder's workspace; use Paseo's **Import session** there and pick the agent by the name and pane shown in the toast. |
 | **Copy** | Every row (Expanded only) | Copies the attach command to run in any terminal on the same computer. |
 
-- Pi agents use **Pi (Herdr)**. Other detected agents use **Generic (Herdr)**, which shows screen samples.
+- Pi agents use **Pi (Herdr)**. Claude Code, Codex, Cursor CLI and DSH agents use **Claude Code (Herdr)**, **Codex (Herdr)**, **Cursor (Herdr)** and **DSH (Herdr)**, which show the agent's own conversation (see [Claude Code, Codex, Cursor and DSH](#claude-code-codex-cursor-and-dsh)). Other detected agents use **Generic (Herdr)**, which shows screen samples.
 - If creating the chat fails, the row shows "Couldn't open a chat: …".
 
 ## Only Herdr items are listed
@@ -57,7 +57,7 @@ The screen, both pickers and the folder suggestions show Herdr's own workspaces,
 
 ## Importing an agent or starting one
 
-**Import** a running Herdr agent by tapping it on the Herdr screen, or through Paseo's **Import session** with **Pi (Herdr)** or **Generic (Herdr)**, depending on the agent. Import a Herdr Pi session through **Pi (Herdr)** to attach to its existing process. Paseo's built-in Pi provider starts a second process on the session file.
+**Import** a running Herdr agent by tapping it on the Herdr screen, or through Paseo's **Import session** with **Pi (Herdr)**, **Claude Code (Herdr)**, **Codex (Herdr)**, **Cursor (Herdr)**, **DSH (Herdr)** or **Generic (Herdr)**, depending on the agent. Import a Herdr Pi session through **Pi (Herdr)** to attach to its existing process. Paseo's built-in Pi provider starts a second process on the session file.
 
 An imported chat takes its title from the first message in its history. When the history has none (every freshly imported Generic chat), the plugin adds one message row whose first line is the title (terminal title for detected agents, else transcript title, else agent name, else harness and pane; plain shell panes skip live terminal titles so shell command lines are not saved to history) and which says that nothing was sent to the pane.
 
@@ -102,6 +102,31 @@ Pi runs once in its Herdr pane. You can use Paseo and the terminal to talk to th
 - **Stop.** Paseo asks the verified Pi process to abort the current turn through the companion. Pi remains running.
 
 If you switch sessions with `/new` or `/resume` in the terminal, the old Paseo chat becomes read-only. Open the current conversation from the Herdr screen.
+
+## Claude Code, Codex, Cursor and DSH
+
+These agents keep running in their Herdr pane, as with Generic, but the chat shows their own conversation instead of screen samples: your prompts (from Paseo or typed in the terminal), the agent's replies and reasoning, and its tool calls with their results (shell commands, file reads and edits, searches, sub-agents). Rows appear as the agent writes them to its session file, a message at a time. Approvals and other questions are answered in the terminal; the chat shows the agent as blocked meanwhile.
+
+| Agent | Herdr kind | Session file | How the plugin finds it |
+|---|---|---|---|
+| Claude Code | `claude` | `~/.claude/projects/<folder>/<session id>.jsonl` (`CLAUDE_CONFIG_DIR` honoured) | The session id Herdr reports for the pane. Without one: the newest session of the agent's folder written since the process started. |
+| Codex | `codex` | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` (`CODEX_HOME` honoured; also `archived_sessions`) | The rollout the Codex process holds open; else `codex resume <id>` (any date); else the thread id Herdr reports, if it is a top-level interactive thread of this folder; else the newest interactive rollout of the folder written since the process started that no other Codex in the folder could have written. Codex creates the file at the first prompt, so a fresh Codex shows an empty chat until then. |
+| Cursor CLI | `cursor` | `~/.cursor/chats/<md5 of folder>/<chat id>/store.db` (read-only), plus `~/.cursor/projects/<folder>/agent-transcripts/<chat id>/<chat id>.jsonl` | The chat store the process holds open; else `--resume`; else the folder's newest chat since the process started. Messages, tool calls and tool results come from the store; the transcript adds how the last turn ended, and is used alone where the store cannot be read (Node older than 22.13). |
+| DSH | `dsh-tui` | `~/.dsh/sessions/<folder>/<session id>/session.v4.jsonl.zstd` (`DSH_HOME` honoured) | The `dsh` process under the pane (its supervisor is skipped): `--resume`/`--session`; else the newest session of its folder written since it started that no other DSH in the folder could have written. |
+
+- **Prompts** go through Herdr's `agent.prompt` while the agent is idle, as with Generic; a prompt sent while it works is refused. Before each prompt the plugin empties the agent's input line (Ctrl+U, once per line) for Claude Code, Codex and Cursor: after a Stop, Claude Code and Cursor put the stopped prompt back in their input box, and the next prompt would otherwise be joined to it. A draft you were typing in that terminal is cleared too. DSH gets no clearing keys (not verified).
+- **Your prompt appears once.** When the agent writes a prompt sent from Paseo to its session file, it replaces Paseo's own copy rather than adding a second row.
+- **Stop** sends Esc to the pane. The turn ends when Herdr reports the agent idle; the agent's own record of the stop (for example "Interrupted by the user.") follows as a notice.
+- **A new session in the same pane** (`/clear`, `/new`, `/resume`, a new Cursor chat) is followed within a few seconds: a notice "… moved to another session" and the new session's messages follow in the same chat. Earlier rows stay.
+- **Commands that start no work** (such as `/clear` sent from Paseo) leave Herdr's status idle, so Paseo ends that turn after about 15 seconds without activity, as with Generic. A prompt sent before then is refused with "Agent is already working"; send it again.
+- **Not available:** launching or restarting these agents from Paseo, model and thinking controls, answering approvals from Paseo, and images in prompts.
+
+Limits per agent:
+
+- **Codex and DSH without a session id.** When nothing names the session, a file counts as this pane's only if no other interactive Codex (or DSH) in the same folder could have written it: files other agents hold open or resumed by id are theirs, and a file created after another such agent started is never taken (that agent may have started a new session), unless that agent holds its own current file open. So when two Codex agents that keep no file open share a folder, only the one that started first and wrote its session before the other started is followed; the other shows the notice. Paseo remembers what it saw of other agents for as long as the daemon runs, so a file stays excluded after its agent exits or moves on to another session: a file another agent held or resumed is never taken, and neither is one created while another agent was running, unless that agent was then known to be on an older session. What happened while the daemon was not running, or while no chat of that folder was open, is not known; a session of an agent that started, wrote and exited unseen can be taken if it is the newest one written since this pane's agent started. When every candidate is in doubt the chat shows "Another … agent works in this folder …" and nothing else until it can tell; a chat already following a file keeps it. Background processes without a terminal (such as the Codex app-server daemon) do not count as agents; `codex exec`, IDE and sub-agent threads are never candidates. A session started inside the same process (DSH `--profile web-tui` serving Web and TUI, or a Codex `/new` after another Codex started in the folder) cannot be told apart: the chat stays on the file it has. Run agents in separate folders, or resume by id, to avoid this.
+- **Cursor** stores no timestamps, so rows carry the time Paseo read them. A prompt stopped before its first step may never be recorded by Cursor (Paseo still shows the prompt it sent), and several stops in a row with nothing recorded in between show one "Turn aborted." notice. Without `node:sqlite` (Node older than 22.13 on the daemon host) the chat comes from the JSONL transcript, which has no tool results.
+- **DSH** session files are zstd-compressed and need Node 22.15 or later on the daemon host; on older Node the chat shows a notice instead of rows.
+- **Finding the session file** uses `/proc` (Linux): the process's working directory, start time, open files and environment. On macOS, Claude Code still works through Herdr's session id; the others fall back to the newest file of the pane's folder.
 
 ## Extension dialogs
 
@@ -186,7 +211,7 @@ By default a plain shell pane is refused. A conversation can be opted into **she
 ## Known limits
 
 - Replies appear a message at a time, not token by token.
-- Pi has native transcript replay. For other agents detected by Herdr, Generic shows an initial screen sample, at most one fresh sample per observed turn end, and your Paseo prompts. Open the terminal for other agent controls. Plain shells require [shell opt-in](#shell-input-opt-in-off-by-default).
+- Pi, Claude Code, Codex, Cursor and DSH have transcript replay (see [Claude Code, Codex, Cursor and DSH](#claude-code-codex-cursor-and-dsh) for their limits). For other agents detected by Herdr, Generic shows an initial screen sample, at most one fresh sample per observed turn end, and your Paseo prompts. Open the terminal for other agent controls. Plain shells require [shell opt-in](#shell-input-opt-in-off-by-default).
 - Only plain-text messages can be sent from Paseo.
 - If an agent disappears from Herdr, its chat goes read-only; a new chat is needed for any agent that replaces it.
 

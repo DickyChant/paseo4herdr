@@ -2,12 +2,12 @@
 
 For contributors. Users should start with the [README](../README.md) and [USAGE.md](USAGE.md).
 
-Version `v0.2.0-alpha.1` connects Paseo to Pi and other agents in Herdr panes. Pi supplies the session transcript and loads the input companion. Generic uses Herdr for pane output and prompt delivery. The plugin can ask Herdr to launch Pi, and Herdr owns the terminal and process.
+Version `v0.2.0-alpha.1` connects Paseo to Pi and other agents in Herdr panes. Pi supplies the session transcript and loads the input companion. Claude Code, Codex, Cursor CLI and DSH supply their own session files, read without a companion, and use Herdr for prompt delivery like Generic. Generic uses Herdr for pane output and prompt delivery. The plugin can ask Herdr to launch Pi, and Herdr owns the terminal and process.
 
 ```
 Paseo daemon
  ├─ client bundle (index.client.tsx): Herdr screen, settings, composer pill, timeline row
- └─ server bundle (index.server.ts): providers "herdr-pi" and "herdr-generic", management RPCs, hooks
+ └─ server bundle (index.server.ts): providers "herdr-pi", "herdr-claude", "herdr-codex", "herdr-cursor", "herdr-dsh" and "herdr-generic", management RPCs, hooks
         │  seam 2: Herdr socket (one JSON request per connection; events.subscribe stream)
         ▼
      Herdr ── pane ── Pi process
@@ -52,8 +52,9 @@ The Herdr socket uses a fresh connection per request. The timeout is 5 s for sta
 | `host.ts` | `PaseoHost`: keeps the Paseo API handle captured from a lifecycle hook, for answering permissions. |
 | `herdr-commands.ts` | Builds `herdr agent attach` and `pane read` commands. |
 | `herdr/` | The Herdr seam: `client.ts` (requests, subscription, `checkHerdrStatus`, `MIN_HERDR_VERSION`), `schema.ts` (zod wire schemas), `target.ts` (settings and environment to a target; `TargetReadiness`, auto-start), `socket-path.ts`, `targets.ts` (`listPaneTargets`). |
-| `harness/` | The adapter contract and routing. `types.ts` (`HarnessAdapter`), `registry.ts` (the registered list of Pi and Generic), `resolve.ts` (kind to adapter), `process-identity.ts` (`processInstanceId`: pid plus start time). |
+| `harness/` | The adapter contract and routing. `types.ts` (`HarnessAdapter`), `registry.ts` (the registered list: Pi, the four transcript agents, Generic), `resolve.ts` (kind to adapter), `process-identity.ts` (`processInstanceId`: pid plus start time). |
 | `harness/pi/` | The Pi adapter: `adapter.ts`, `input.ts` (companion client), `transcript.ts` and `to-provider-items.ts` (session file to timeline), `session-path.ts` (path and exact ID resolution), `forks.ts`, `companion-install.ts`, and `companion-hash.ts` (generated). |
+| `harness/agents/` | The transcript agents (Claude Code, Codex, Cursor CLI, DSH): `adapter.ts` (one pane-bound adapter per agent, built by `createTranscriptAgentAdapter`), `reader.ts` (`AgentTranscriptReader`: locate, tail, map, follow session switches), `locate.ts` (session-file lookup per agent), `process.ts` (pane facts from Herdr and `/proc`), `source.ts` (incremental JSONL and zstd-frame tails, whole-document JSONL), `cursor-store.ts` (Cursor's `store.db`), `timeline.ts` (`TimelineBuilder` and the shared tool-name mapping), `prompts.ts` (prompt ledger for clientMessageId echo), and one mapper per agent (`claude.ts`, `codex.ts`, `cursor.ts`, `dsh.ts`). |
 | `harness/generic/` | The generic adapter for any Herdr-detected kind without a dedicated adapter: `adapter.ts` (`agent.prompt` submit, shell refusal, identity), `screen.ts` (completed-turn screen samples and an in-memory prompt ledger). |
 
 ### `plugin/client/` and `plugin/index.client.tsx`
@@ -81,7 +82,7 @@ Code imported by both server and client: `rpc.ts` (RPC contracts and wire types 
 
 ### Tests: `plugin/test/`
 
-Vitest. `fake-herdr.ts` is an in-process fake of Herdr's JSON API over a real Unix socket (seam 2), `fake-harness.ts` is a fake adapter, and `fixtures/pi/` holds Pi session files. `core-is-neutral.test.ts` drives the neutral session, binding, timeline and discovery code with the fake adapter, independently of Pi. `provider-permission.test.ts` exercises the neutral permission seam with the fake harness.
+Vitest. `fake-herdr.ts` is an in-process fake of Herdr's JSON API over a real Unix socket (seam 2), `fake-harness.ts` is a fake adapter, `fixtures/pi/` holds Pi session files, and `fixtures/agents/` holds sanitized Claude Code, Codex, Cursor and DSH session files (see its README). `core-is-neutral.test.ts` drives the neutral session, binding, timeline and discovery code with the fake adapter, independently of Pi. `provider-permission.test.ts` exercises the neutral permission seam with the fake harness.
 
 ## The adapter contract
 
@@ -99,6 +100,16 @@ Generic binds panes with a Herdr-detected agent outside Pi's dedicated route. It
 - **Identity.** pid plus process start time (`processInstanceId`). A `ps` failure means "cannot validate": the prompt is rejected, the chat is not frozen as replaced.
 - **Refusals.** A shell or multiplexer as the foreground leader (`isOccupant` false), and, on first bind, a kind another adapter owns. A binding with `allowShell` is the one exception (next section).
 - **Stop.** `esc` for a detected kind. Approvals stay in the terminal (Herdr `blocked` raises the "needs approval" notice).
+
+### The transcript agents
+
+`harness/agents/` gives Claude Code (`claude`), Codex (`codex`), Cursor CLI (`cursor`) and DSH (`dsh-tui`, `dsh`) their own adapters. They bind and behave like Generic (pane binding, `turnEvidence: "status"`, `agent.prompt` through `submitHerdrPrompt`, `isAgentOccupant`, pid-plus-start-time identity, Stop as `esc`, approvals in the terminal, no launch), but `openTranscript` returns an `AgentTranscriptReader` instead of the screen reader.
+
+- **Locating.** Each snapshot (at most every 4 s once a file is found, 1.5 s before) reads pane facts: Herdr's `agent.list` (the pane's cwd and session ref, and the other agents) and `pane.process_info`, plus `/proc/<pid>` cwd, start time, tty, open fds and environ on Linux (descendants too for Codex and DSH, whose wrapper or supervisor leads the pane). `locate.ts` turns them into a file. Claude: Herdr's session id. Cursor: the `store.db` the process holds open. Codex: a rollout held open by the pane's processes, `resume <id>` (searched over every date and `archived_sessions`), a validated Herdr thread id, then the newest-file fallback. DSH: `--resume`, then the fallback. The fallback (`attribute`) scans `/proc` for other interactive agents of the kind in the folder (with a tty, outside the pane's tree, a wrapper and its child counted once); files they hold open or resumed are theirs; an agent holding its current file open is accounted for, every other one could have written any file created after it started (a resume id or an earlier file says nothing about its later sessions), so a file is taken only if it was created after this pane's agent started and no such agent could have created it. What each scan sees is kept in `PeerHistory` (in memory, per program and folder, shared by every pane's lookups): agents with their start, last-seen and end times and the file they last held, and every file held or resumed. Gone agents remain possible writers of files created during their lifetime (unless they were seen on an older session afterwards), and files once held stay theirs, so evidence does not vanish when an agent exits or rotates its session. Every lookup records the other agents, including those that end in an exact match, so a later fallback has the history. A gone agent is forgotten only once every agent still running in the folder (the looking pane's included) is known to have started after it ended. Otherwise the result is `{ambiguous}`: the reader keeps its current file, or shows the reason as a notice. Without `/proc`, Herdr's other agents of the kind in the folder count, start unknown.
+- **Reading.** `JsonlTail` and `ZstdJsonlTail` read what was appended since the last snapshot (a partial last line or frame waits; a shrink, inode change or new first bytes restarts under new row ids). Cursor's chat comes from `store.db` (`cursor-store.ts`, opened read-only with `node:sqlite`): the protobuf root blob lists message blob ids in order and each message is AI SDK JSON, so rows are keyed by blob id and tool results map by `toolCallId`; it is reread whole after each change, plus the JSONL transcript's trailing `turn_ended`. Without `node:sqlite` the JSONL transcript is read whole (`JsonlDocument`, Cursor rewrites it in place) and keyed by message order. Mappers turn records into rows through `TimelineBuilder`, which builds each user or assistant row once (Paseo appends a re-sent row with the same id again; only `tool_call` rows merge by `callId`) and settles open tool calls when a turn ends.
+- **Prompt echo.** `submitPrompt` records the prompt in `prompts.ts` before `agent.prompt`; the first new transcript user row with the same text takes its `clientMessageId`, so Paseo reconciles it with its own row. For Claude Code, Codex and Cursor, `submitPrompt` first sends Ctrl+U sixteen times: after a Stop, Claude Code and Cursor put the stopped prompt back in their input box, and `agent.prompt` would type after it.
+- **Session switches.** A different file appends a notice and continues under a new id namespace (`<adapter>:<session key>`); `extendsPrevious` is always true, so the chat never freezes as a branch.
+- **Provenance.** The Claude JSONL reading and DSH frame decoding are ported from `packages/transcripts` of the paseo-herdr-group repository (noted in `claude.ts` and `dsh.ts`); the Codex and Cursor mappers are new, written against Codex 0.174 rollouts and cursor-agent 2026.10.22 transcripts.
 
 ### Shell opt-in (`allowShell`)
 

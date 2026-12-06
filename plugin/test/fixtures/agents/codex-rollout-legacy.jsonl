@@ -1,0 +1,10 @@
+{"timestamp":"2026-03-07T16:51:00.000Z","type":"session_meta","payload":{"id":"0199c0de-0000-7000-8000-000000000001","timestamp":"2026-03-07T16:51:00.000Z","cwd":"/work/old","originator":"codex_cli_rs","cli_version":"0.40.0"}}
+{"timestamp":"2026-03-07T16:51:01.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>redacted</environment_context>"}]}}
+{"timestamp":"2026-03-07T16:51:02.000Z","type":"event_msg","payload":{"type":"user_message","message":"List the files.","images":[]}}
+{"timestamp":"2026-03-07T16:51:03.000Z","type":"response_item","payload":{"type":"reasoning","summary":[{"type":"summary_text","text":"Listing with ls."}],"encrypted_content":"redacted"}}
+{"timestamp":"2026-03-07T16:51:04.000Z","type":"response_item","payload":{"type":"function_call","name":"shell","arguments":"{\"command\":[\"bash\",\"-lc\",\"ls\"]}","call_id":"call_legacy_1"}}
+{"timestamp":"2026-03-07T16:51:05.000Z","type":"response_item","payload":{"type":"function_call_output","call_id":"call_legacy_1","output":"{\"output\":\"a.txt\\nb.txt\\n\",\"metadata\":{\"exit_code\":0}}"}}
+{"timestamp":"2026-03-07T16:51:06.000Z","type":"event_msg","payload":{"type":"agent_message","message":"Two files: a.txt and b.txt."}}
+{"timestamp":"2026-03-07T16:51:07.000Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Two files: a.txt and b.txt."}]}}
+{"timestamp":"2026-03-07T16:51:08.000Z","type":"compacted","payload":{"message":"","replacement_history":[]}}
+{"timestamp":"2026-03-07T16:51:09.000Z","type":"event_msg","payload":{"type":"task_complete","last_agent_message":"Two files."}}

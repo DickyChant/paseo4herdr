@@ -37,6 +37,8 @@ export interface TranscriptLocator {
   nativeSessionKey: string;
   /** Live pane view for pane-bound sessions; adapters must not persist the locator. */
   pane?: PaneObservation;
+  /** The binding's working directory, for adapters that look up the session file themselves. */
+  cwd?: string;
 }
 export interface TranscriptSnapshot {
   /** A sampled pane screen: live rows are emitted once per observed turn end, never as mutable upserts. */
