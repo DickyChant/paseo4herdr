@@ -1,3 +1,4 @@
+import { promptMatchText } from "./attachments.js";
 import type { HerdrSubscription, SubscriptionEventEnvelope } from "./herdr/client.js";
 import { diffTimeline, hashItem } from "./timeline.js";
 import type { HerdrHarnessSession } from "./session.js";
@@ -266,7 +267,7 @@ export class LiveSession {
     // Status evidence: rows are still diffed and emitted below, but turn ownership never comes from the
     // transcript — no user-row matching, no terminal-turn synthesis from new user rows.
     if (!this.statusEvidence && pending) {
-      const user = snapshot.items.find((item) => item.type === "user_message" && !pending.previousUserIds.has(item.id) && item.text === pending.text);
+      const user = snapshot.items.find((item) => item.type === "user_message" && !pending.previousUserIds.has(item.id) && promptMatchText(item.text) === promptMatchText(pending.text));
       if (user) {
         if (state.binding.submittedMessages[user.id] !== pending.clientMessageId) {
           state.binding.submittedMessages[user.id] = pending.clientMessageId;
@@ -275,7 +276,7 @@ export class LiveSession {
         state.tracker.acceptPending();
       } else if (state.tracker.isUncertain) {
         // Only the transcript can prove an uncertain prompt arrived; status alone never settles it.
-        const foreignUserEntry = snapshot.items.some((item) => item.type === "user_message" && !pending.previousUserIds.has(item.id) && item.text !== pending.text);
+        const foreignUserEntry = snapshot.items.some((item) => item.type === "user_message" && !pending.previousUserIds.has(item.id) && promptMatchText(item.text) !== promptMatchText(pending.text));
         const nativeIdle = (state.status === "idle" || state.status === "done") && snapshot.turnState === "idle";
         if (state.tracker.settleUncertain({ nativeIdle, foreignUserEntry })) {
           state.pending = null;

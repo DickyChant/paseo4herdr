@@ -6,6 +6,7 @@ import { HerdrError } from "./herdr/client.js";
 import { sameRef, sessionRefOf } from "./binding.js";
 import type { HerdrHarnessSession } from "./session.js";
 import { shellTextProblem } from "./shell.js";
+import { hasAttachments, promptText } from "./attachments.js";
 
 const DEFINITE_HERDR_REJECTIONS = new Set(["empty_agent_prompt", "agent_not_found", "agent_not_ready", "agent_blocked", "invalid_params", "ambiguous_agent_target"]);
 
@@ -61,10 +62,15 @@ export class PromptController {
     }
     if (!state.connected) return fail("Input is suspended until Herdr and the bound native session are reconciled");
     if (state.admitting || state.tracker.activeTurn) return fail("Agent is already working");
-    if (prompt.delivery !== "auto" || prompt.input.type !== "message" || prompt.input.content.some((part) => part.type !== "text")) {
-      return fail("Only plain-text messages are supported");
+    if (prompt.delivery !== "auto" || prompt.input.type !== "message") return fail("Only plain-text messages are supported");
+    const content = prompt.input.content;
+    if (hasAttachments(content)) {
+      if (state.binding.machine) return fail("Pictures and files can only be sent to agents on this machine; this agent runs on another Herdr machine");
+      if (state.binding.occupant?.shell) return fail("Pictures and files cannot be typed into a shell");
     }
-    const text = prompt.input.content.filter((part) => part.type === "text").map((part) => part.text).join("\n");
+    const built = await promptText(content);
+    if (!built.ok) return fail(built.error);
+    const text = built.text;
     if (!text.trim()) return fail("Prompt cannot be empty");
     // An earlier shell delivery of unknown outcome may have left text on the command line (or run it): never type over that unasked.
     if (state.binding.occupant?.shell && session.shellUncertain) {

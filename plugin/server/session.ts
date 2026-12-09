@@ -105,6 +105,8 @@ const CAPABILITIES = ["prompt.message", "session.list", "session.persistence"] a
 export function capabilitiesFor(adapter: HarnessAdapter): readonly string[] {
   return [
     ...CAPABILITIES,
+    // Pictures are written to a file on this machine and passed by path; a remote agent cannot open it.
+    ...(adapter.id !== "remote" ? ["prompt.image"] : []),
     ...(supportsConfigure(adapter) ? ["session.configure"] : []),
     ...(supportsApprovals(adapter) ? ["permission", "timeline.plugin"] : []),
   ];

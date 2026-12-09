@@ -141,7 +141,8 @@ These agents keep running in their Herdr pane, as with Generic, but the chat sho
 - **Stop** sends Esc to the pane. The turn ends when Herdr reports the agent idle; the agent's own record of the stop (for example "Interrupted by the user.") follows as a notice.
 - **A new session in the same pane** (`/clear`, `/new`, `/resume`, a new Cursor chat) is followed within a few seconds: a notice "… moved to another session" and the new session's messages follow in the same chat. Earlier rows stay.
 - **Commands that start no work** (such as `/clear` sent from Paseo) leave Herdr's status idle, so Paseo ends that turn after about 15 seconds without activity, as with Generic. A prompt sent before then is refused with "Agent is already working"; send it again.
-- **Not available:** launching or restarting these agents from Paseo, model and thinking controls, answering approvals from Paseo, and images in prompts.
+- **Pictures and files:** a picture attached in Paseo is saved on this machine under `~/.cache/paseo-herdr/attachments/` (private to you, removed after 7 days) and the message gets a line `[Image: <path>]`; an uploaded file gets `[File: <path>]`. The agent opens the file itself, which Claude Code, Codex and Cursor do. Claude Code may ask once before reading a file outside the project folder; allow `Read(~/.cache/paseo-herdr/attachments/**)` in its permissions to skip that. Not for agents on other machines or plain shells (the message is refused with the reason). Supported pictures: PNG, JPEG, GIF, WebP, up to 20 MB.
+- **Not available:** launching or restarting these agents from Paseo, model and thinking controls, and answering approvals from Paseo.
 
 Limits per agent:
 

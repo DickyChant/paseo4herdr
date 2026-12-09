@@ -1,4 +1,5 @@
 import type { HerdrRequestFn } from "../types.js";
+import { promptMatchText } from "../../attachments.js";
 
 /**
  * Prompts Paseo sent to a pane, waiting for the agent to write them to its transcript. The first new transcript user row
@@ -13,8 +14,8 @@ interface Expected { text: string; clientMessageId: string; at: number }
 
 const ledgers = new WeakMap<HerdrRequestFn, Map<string, Expected[]>>();
 
-/** Whitespace-insensitive comparison: agents trim and may normalise line endings. */
-const normal = (text: string): string => text.replace(/\s+/g, " ").trim();
+/** Whitespace-insensitive comparison without attachment lines: agents trim, normalise line endings and turn picture paths into picture blocks. */
+const normal = promptMatchText;
 
 function entries(request: HerdrRequestFn, terminalId: string): Expected[] {
   let byTerminal = ledgers.get(request);
