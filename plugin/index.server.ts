@@ -15,6 +15,8 @@ import { execHerdrRunner, gatedMachineRequest, listSavedMachines, machineAllowed
 import { MachineOverviews, registerMachineRpcs } from "./server/machine-overview.js";
 import { findOnPath } from "./server/rpc.js";
 import { createShellEpochCache } from "./server/shell-epoch-cache.js";
+import { prepareHandoff, type HandoffItem } from "./server/handoff.js";
+import { herdrHandoffRpc } from "./shared/handoff.js";
 
 /** How often the plugin samples Herdr to stamp agent state changes. */
 const STATE_POLL_MS = 5000;
@@ -116,5 +118,16 @@ export default function contribute(server: PluginServerContext) {
     chatCwd: () => homedir(),
   });
   const stopRpcs = registerManagementRpcs(server, { statePollMs: STATE_POLL_MS, readTarget, shellEpoch: shellGate.read, ensureReady: (target) => readiness.ensureReady(target), harnesses, boundSessions, openSessions, resolver, companionStatus: () => piCompanionInstallStatus() });
+  // "Continue in Codex / Claude Code": write the chat's conversation to a file the new agent reads first.
+  server.handle(herdrHandoffRpc, (input, { paseo }) => prepareHandoff(input, {
+    agent: async (agentId) => {
+      const found = (await paseo.agents.ref(agentId).refresh())?.agent;
+      return found ? { provider: found.provider, cwd: found.cwd, title: found.title } : null;
+    },
+    items: async (agentId) => {
+      const page = await paseo.agents.ref(agentId).timeline.refetch({ direction: "tail", limit: 500, projection: "projected" });
+      return page.entries.map((entry) => entry.item as HandoffItem);
+    },
+  }));
   return () => { shellGate.stop(); stopRpcs(); };
 }

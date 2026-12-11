@@ -5,6 +5,8 @@ import { HerdrSidebarItem } from "./client/sidebar";
 import { OVERVIEW_SCREEN_ID } from "./client/helpers";
 import { registerHerdrHome } from "./client/home";
 import { DecisionRow } from "./client/decision-row";
+import { continueIn, continueInCommand } from "./client/handoff";
+import { HANDOFF_TARGETS, type HandoffTarget } from "./shared/handoff";
 import { DECISION_ROW_KIND, DECISION_ROW_VERSION, DecisionRowSchema } from "./shared/decision";
 
 export default function contribute(client: PluginClientContext) {
@@ -35,6 +37,21 @@ export default function contribute(client: PluginClientContext) {
       context: "global",
       onSelect: ({ openSettings }) => openSettings("herdr"),
     }),
+    client.addSlashCommand({
+      name: "continue-in",
+      description: "Continue this chat in another agent (Codex, Claude Code or Grok) in the same folder",
+      argumentHint: "codex | claude | grok",
+      context: "agent",
+      onSubmit: continueInCommand,
+    }),
+    ...(Object.keys(HANDOFF_TARGETS) as HandoffTarget[]).map((target) => client.addCommandCenterItem({
+      id: `continue-in-${target}`,
+      title: `Continue this chat in ${HANDOFF_TARGETS[target].label}`,
+      icon: "ArrowRightLeft",
+      keywords: ["continue", "switch", "handoff", "hand off", "move", target, HANDOFF_TARGETS[target].label],
+      context: "agent",
+      onSelect: async (ctx) => { await continueIn(ctx, target); },
+    })),
   ];
   return () => {
     for (const cleanup of cleanups) cleanup();

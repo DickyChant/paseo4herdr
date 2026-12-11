@@ -16,8 +16,9 @@ describe("client contributions", () => {
     const ids: string[] = [];
     const record = (value: string) => { ids.push(value); return () => {}; };
     const client = new Proxy({}, {
-      get: (_target, method: string) => (contribution: { id?: string; kind?: string }) =>
-        record(method === "addTimelineRenderer" ? contribution.kind ?? "" : contribution.id ?? ""),
+      get: (_target, method: string) => (contribution: { id?: string; kind?: string; name?: string }) =>
+        record(method === "addTimelineRenderer" ? contribution.kind ?? ""
+          : method === "addSlashCommand" ? contribution.name ?? "" : contribution.id ?? ""),
     });
     // A computed specifier: the server tsconfig that checks tests has no JSX; Vitest resolves the .tsx at run time.
     const entry = "../index.client.js";
