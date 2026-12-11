@@ -107,7 +107,8 @@ export interface ConfigTarget {
   ref: AgentSessionRef | null;
   instanceId: string;
   /** Pane-bound adapters: the validated pane and the session's pinned Herdr request. */
-  pane?: { paneId: string; terminalId: string; request: HerdrRequestFn; kind?: string | null };
+  /** `machine`: the saved Herdr machine of an agent on another computer (absent = this one). */
+  pane?: { paneId: string; terminalId: string; request: HerdrRequestFn; kind?: string | null; machine?: string };
 }
 /** What a config read or change may consult besides the process: the agent's session file as last read. */
 export interface ConfigContext {

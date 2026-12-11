@@ -169,6 +169,10 @@ Limits per agent:
 - **DSH** session files are zstd-compressed and need Node 22.15 or later on the daemon host; on older Node the chat shows a notice instead of rows.
 - **Finding the session file** uses `/proc` (Linux): the process's working directory, start time, open files and environment. On macOS, Claude Code still works through Herdr's session id; the others fall back to the newest file of the pane's folder.
 
+## Claude Code's permission and question dialogs
+
+When Claude Code stops to ask (a permission such as "Bash command · Do you want to proceed?", or an AskUserQuestion with options), the chat shows it as a card. **Allow** and **Deny** press the dialog's "Yes" and "No" numbers; answers to questions are entered the way you would in the terminal (a number picks a single-choice option, numbers tick multiple-choice ones, "Type something else" takes typed text, and several questions end with "Submit answers"); **Chat instead** presses Esc. Every key is checked against the screen first and nothing is pressed if the dialog changed. A dialog with several questions shows one at a time, so the plugin reads them by switching tabs with → (which picks nothing) and back with ← when the dialog first appears. Only the plain "Yes" is offered, not "Yes, and always allow …"; choose that in the terminal. A dialog answered in the terminal takes the card down. Agents on other machines get the same cards, except that a typed answer has to be given in their terminal (Herdr does not forward typed text there). Other agents (Codex, Grok, DSH) still show the "needs approval in the terminal" notice.
+
 ## Extension dialogs
 
 Answer Pi extension dialogs in the terminal. When the agent reports that it is blocked, Paseo can show a notice. Use **Open in terminal** or run the attach command shown on the Herdr screen.

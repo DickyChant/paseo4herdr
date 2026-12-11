@@ -109,8 +109,15 @@ export class ApprovalController {
   private get decisions() { return this.session.state.binding.decisions ??= []; }
 
   private target(): ConfigTarget | null {
-    const { occupant, sessionRef } = this.session.state.binding;
-    return occupant && sessionRef ? { pid: occupant.pid, ref: sessionRef, instanceId: occupant.instanceId } : null;
+    const { occupant, sessionRef, terminalId, machine } = this.session.state.binding;
+    if (!occupant) return null;
+    // A pane-bound adapter answers in the terminal: it gets the pane (and its session id, when Herdr reports one).
+    if (this.adapter.binding === "pane") {
+      const paneId = this.session.state.paneId;
+      return paneId ? { pid: occupant.pid, ref: sessionRef, instanceId: occupant.instanceId,
+        pane: { paneId, terminalId, request: this.session.deps.request, kind: this.session.agentKind, ...(machine ? { machine } : {}) } } : null;
+    }
+    return sessionRef ? { pid: occupant.pid, ref: sessionRef, instanceId: occupant.instanceId } : null;
   }
   private get sessionId(): string { return this.session.sessionId; }
 

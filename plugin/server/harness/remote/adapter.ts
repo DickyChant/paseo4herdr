@@ -2,6 +2,7 @@ import type { HarnessAdapter } from "../types.js";
 import { remoteKindSettings, unionCatalog } from "../agents/kind-settings.js";
 import { genericAdapter } from "../generic/adapter.js";
 import { remoteInstanceId } from "../../herdr/machines.js";
+import { resolveClaudeApproval, snapshotClaudeApprovals } from "../agents/claude-approvals.js";
 
 /**
  * Agents on the user's other Herdr machines (saved SSH machines, `herdr --machine`). Every kind is handled in Generic mode:
@@ -36,4 +37,11 @@ export const remoteAdapter: HarnessAdapter = {
     return settings.configure(target, changes, signal);
   },
   catalog: () => unionCatalog(remoteKindSettings),
+  // Claude Code's dialogs are read from the screen and answered with keys, both of which Herdr forwards. Other kinds
+  // keep the terminal-only notice.
+  snapshotApprovals: async (target, cursor, signal) =>
+    target.pane?.kind === "claude" ? snapshotClaudeApprovals(target, cursor, signal) : "unsupported",
+  resolveApproval: async (target, id, decision, signal) =>
+    target.pane?.kind === "claude" ? resolveClaudeApproval(target, id, decision, signal)
+      : { type: "rejected", code: "unavailable", message: "Only Claude Code's dialogs can be answered from Paseo" },
 };

@@ -1,4 +1,5 @@
 import type { HarnessAdapter, LaunchSpec, PromptDelivery, TranscriptLocator, TranscriptReader } from "../types.js";
+import { resolveClaudeApproval, snapshotClaudeApprovals } from "./claude-approvals.js";
 import { claudeConfig, claudeLaunchArgs, configureClaude, readClaudeConfig } from "./claude-settings.js";
 import { codexConfig, codexLaunchArgs, configureCodex, readCodexConfig } from "./codex-settings.js";
 import { isAgentOccupant, submitHerdrPrompt } from "../generic/adapter.js";
@@ -29,6 +30,8 @@ export interface TranscriptAgentOptions extends TranscriptAgentSpec {
   readonly blockedHint: string;
   /** Model, thinking and mode controls, and starting a new agent with them; absent = import and bind only. */
   readonly settings?: Pick<HarnessAdapter, "readConfig" | "configure" | "catalog"> & { launch: LaunchSpec };
+  /** Answering the agent's permission and question dialogs from Paseo. */
+  readonly approvals?: Pick<HarnessAdapter, "snapshotApprovals" | "resolveApproval">;
 }
 
 /** Ctrl+U empties one line of these agents' input; a stopped multi-line prompt needs one per line. */
@@ -43,7 +46,8 @@ export function createTranscriptAgentAdapter(options: TranscriptAgentOptions): H
     herdrIntegration: null,
     binding: "pane",
     turnEvidence: "status",
-    // No `resumeArgs`, forks or approvals. Model controls and `launch` only for an agent with `settings`.
+    // No `resumeArgs` or forks. Model controls and `launch` only for an agent with `settings`; approvals only with `approvals`.
+    ...(options.approvals ? { snapshotApprovals: options.approvals.snapshotApprovals, resolveApproval: options.approvals.resolveApproval } : {}),
     ...(options.settings ? {
       launch: options.settings.launch, readConfig: options.settings.readConfig, configure: options.settings.configure,
       catalog: options.settings.catalog,
@@ -97,6 +101,7 @@ export const claudeAdapter = createTranscriptAgentAdapter({
     configure: configureClaude,
     catalog: async () => claudeConfig({}),
   },
+  approvals: { snapshotApprovals: snapshotClaudeApprovals, resolveApproval: resolveClaudeApproval },
   blockedHint: "Claude Code needs approval in its terminal — run: herdr agent attach <target>",
 });
 
