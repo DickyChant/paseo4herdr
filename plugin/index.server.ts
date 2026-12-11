@@ -15,6 +15,7 @@ import { execHerdrRunner, gatedMachineRequest, listSavedMachines, machineAllowed
 import { MachineOverviews, registerMachineRpcs } from "./server/machine-overview.js";
 import { findOnPath } from "./server/rpc.js";
 import { createShellEpochCache } from "./server/shell-epoch-cache.js";
+import { copyToMachine } from "./server/herdr/machine-files.js";
 import { prepareHandoff, type HandoffItem } from "./server/handoff.js";
 import { herdrHandoffRpc } from "./shared/handoff.js";
 
@@ -108,6 +109,13 @@ export default function contribute(server: PluginServerContext) {
           : { available: false as const, diagnostic: "Herdr has no enabled saved machines (herdr machine list)" };
       },
       pollIntervalMs: REMOTE_POLL_MS,
+      // Pictures and files from a message go over the machine's own SSH target; Herdr has no file transfer.
+      copyFile: (machineId) => async (localPath, name) => {
+        if (!(await machineOn(machineId)())) throw new Error("this machine is switched off in the Herdr plugin settings");
+        const machine = (await listSavedMachines(runHerdr)).find((entry) => entry.id === machineId);
+        if (!machine) throw new Error("Herdr no longer lists this machine");
+        return copyToMachine(machine.target || machine.label, localPath, name);
+      },
     },
   }));
   registerMachineRpcs(server, {

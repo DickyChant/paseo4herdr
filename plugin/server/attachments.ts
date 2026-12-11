@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, stat, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { ProviderContent } from "@getpaseo/plugin/server/provider";
 
 /**
@@ -33,8 +33,27 @@ export function hasAttachments(content: readonly ProviderContent[]): boolean {
 
 export type PromptText = { ok: true; text: string; files: string[] } | { ok: false; error: string };
 
-/** The text to type for a message: its text parts, then one line per picture or uploaded file. */
-export async function promptText(content: readonly ProviderContent[], dir = attachmentDir(), now = Date.now()): Promise<PromptText> {
+/**
+ * Copies a file on this machine to the machine the agent runs on, under `name`, and returns its path there. Given for an
+ * agent on another Herdr machine, which can't open a path on this one.
+ */
+export type CopyToAgent = (localPath: string, name: string) => Promise<string>;
+
+/** A file name that is safe in a shell command on the other machine: letters, digits, `.`, `_` and `-` only. */
+export function remoteFileName(now: number, original: string): string {
+  const base = original.split(/[\\/]/).pop() ?? "";
+  const safe = base.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^[._-]+/, "").slice(-80);
+  return `${now}-${randomUUID().slice(0, 8)}${safe ? `-${safe}` : ""}`;
+}
+
+/** Largest uploaded file copied to another machine. */
+const MAX_COPY_BYTES = 50 * 1024 * 1024;
+
+/**
+ * The text to type for a message: its text parts, then one line per picture or uploaded file. With `copy`, every
+ * picture and file is first copied to the agent's machine and the line names the copy there.
+ */
+export async function promptText(content: readonly ProviderContent[], dir = attachmentDir(), now = Date.now(), copy?: CopyToAgent): Promise<PromptText> {
   const texts: string[] = [];
   const lines: string[] = [];
   const files: string[] = [];
@@ -50,10 +69,20 @@ export async function promptText(content: readonly ProviderContent[], dir = atta
       const path = join(dir, `${now}-${randomUUID().slice(0, 8)}.${ext}`);
       await writeFile(path, bytes, { mode: 0o600, flag: "wx" });
       files.push(path);
-      lines.push(`[Image: ${path}]`);
+      const shown = copy ? await copied(copy, path, basename(path)) : { path };
+      if ("error" in shown) return { ok: false, error: shown.error };
+      lines.push(`[Image: ${shown.path}]`);
     } else if (part.type === "uploaded_file") {
       if (!part.path || /[\n\r]/.test(part.path)) return { ok: false, error: "The uploaded file has no usable path" };
-      lines.push(`[File: ${part.path}]`);
+      let shown: { path: string } | { error: string } = { path: part.path };
+      if (copy) {
+        const size = await stat(part.path).then((info) => info.size, () => -1);
+        if (size < 0) return { ok: false, error: "The uploaded file could not be read on the Paseo machine" };
+        if (size > MAX_COPY_BYTES) return { ok: false, error: "Files larger than 50 MB can't be sent to an agent on another machine" };
+        shown = await copied(copy, part.path, remoteFileName(now, part.fileName || part.path));
+      }
+      if ("error" in shown) return { ok: false, error: shown.error };
+      lines.push(`[File: ${shown.path}]`);
     } else {
       return { ok: false, error: "Only text, pictures and uploaded files can be sent to a Herdr agent" };
     }
@@ -61,6 +90,16 @@ export async function promptText(content: readonly ProviderContent[], dir = atta
   if (files.length) void prune(dir, now);
   const text = texts.join("\n");
   return { ok: true, files, text: lines.length ? (text.trim() ? `${text}\n\n${lines.join("\n")}` : lines.join("\n")) : text };
+}
+
+async function copied(copy: CopyToAgent, path: string, name: string): Promise<{ path: string } | { error: string }> {
+  try {
+    const there = await copy(path, name);
+    if (!there || /[\n\r]/.test(there)) return { error: "Copying the file to the agent's machine gave no usable path" };
+    return { path: there };
+  } catch (error) {
+    return { error: `The file could not be copied to the agent's machine: ${error instanceof Error ? error.message : String(error)}` };
+  }
 }
 
 async function prune(dir: string, now: number): Promise<void> {

@@ -10,6 +10,7 @@ import type { HarnessAdapter, PaneObservation } from "./harness/types.js";
 import { createResolver, type AdapterResolver } from "./harness/resolve.js";
 import { HerdrClient, checkHerdrStatus, type SubscriptionDescriptor } from "./herdr/client.js";
 import { pollOnlySubscription } from "./herdr/machines.js";
+import type { CopyToAgent } from "./attachments.js";
 import type { HerdrRequestFn } from "./harness/types.js";
 import { listPaneTargets } from "./herdr/targets.js";
 import type { AgentInfo } from "./herdr/schema.js";
@@ -64,6 +65,8 @@ export interface RemoteMachinesHook {
   status(): Promise<{ available: true; diagnostic?: string } | { available: false; diagnostic: string }>;
   /** Reconcile poll period for remote chats (each poll is a few SSH round trips). */
   pollIntervalMs?: number;
+  /** Copies a message's picture or file to the machine (server/herdr/machine-files.ts); absent = refused. */
+  copyFile?(machineId: string): CopyToAgent;
 }
 
 const BindOptionSchema = z.object({ terminalId: z.string().min(1), paneId: z.string().optional(),
@@ -137,6 +140,7 @@ export function createHerdrProvider(
             shellRevoked: () => false,
             routesNewWork: (kind) => resolver.select(kind) === adapter,
             ...(hooks.machines.pollIntervalMs ? { pollIntervalMs: hooks.machines.pollIntervalMs } : {}),
+            ...(hooks.machines.copyFile ? { copyToAgent: hooks.machines.copyFile(machine) } : {}),
             ...(hooks.bindHistoryDelayMs !== undefined ? { bindHistoryDelayMs: hooks.bindHistoryDelayMs } : {}),
           };
         }

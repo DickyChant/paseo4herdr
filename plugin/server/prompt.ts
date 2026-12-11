@@ -65,10 +65,11 @@ export class PromptController {
     if (prompt.delivery !== "auto" || prompt.input.type !== "message") return fail("Only plain-text messages are supported");
     const content = prompt.input.content;
     if (hasAttachments(content)) {
-      if (state.binding.machine) return fail("Pictures and files can only be sent to agents on this machine; this agent runs on another Herdr machine");
+      if (state.binding.machine && !session.deps.copyToAgent) return fail("Pictures and files can't be sent to this agent on another Herdr machine");
       if (state.binding.occupant?.shell) return fail("Pictures and files cannot be typed into a shell");
     }
-    const built = await promptText(content);
+    // An agent on another machine can't open a path on this one: each picture and file is copied there first.
+    const built = await promptText(content, undefined, undefined, state.binding.machine ? session.deps.copyToAgent : undefined);
     if (!built.ok) return fail(built.error);
     const text = built.text;
     if (!text.trim()) return fail("Prompt cannot be empty");

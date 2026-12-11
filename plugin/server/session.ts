@@ -1,4 +1,5 @@
 import type { ProviderConfigChanges, ProviderEvent, ProviderPrompt, ProviderSessionConfig } from "@getpaseo/plugin/server/provider";
+import type { CopyToAgent } from "./attachments.js";
 import type { HarnessAdapter, PaneObservation, RestoredPromptOutcome, TranscriptReader, TranscriptSnapshot } from "./harness/types.js";
 import { adapterAcceptsKind } from "./harness/resolve.js";
 import { PaneProcessInfoResultSchema, type AgentInfo, type AgentStatus, type PaneProcessInfo, type PaneProcessInfoResult } from "./herdr/schema.js";
@@ -60,6 +61,8 @@ export interface SessionDeps {
   approvalSleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   /** Reconcile poll period (default 2000 ms). Remote sessions poll less often: each poll is a few SSH round trips. */
   pollIntervalMs?: number;
+  /** An agent on another machine: copies a message's picture or file there. Absent = pictures and files are refused. */
+  copyToAgent?: CopyToAgent;
 }
 /**
  * Paseo subscribes to a created session only after registering it, and drops rows emitted before that
