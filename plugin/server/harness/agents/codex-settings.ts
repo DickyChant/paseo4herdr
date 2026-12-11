@@ -70,9 +70,11 @@ export function codexFooter(lines: readonly string[], models: readonly { slug: s
   return undefined;
 }
 
-export function codexConfig(current: { model?: string | null; thinkingLevel?: string | null; mode?: string | null }): HarnessConfig {
+/** `local` false: another machine, whose `config.toml` can't be read (this PC's model list stands in for its). */
+export function codexConfig(current: { model?: string | null; thinkingLevel?: string | null; mode?: string | null },
+  { local = true }: { local?: boolean } = {}): HarnessConfig {
   const all = readCodexModels();
-  const defaults = readCodexDefaults();
+  const defaults = local ? readCodexDefaults() : {};
   const keep = all.filter((model) => model.listed || model.slug === current.model || model.slug === defaults.model);
   if (current.model && !keep.some((model) => model.slug === current.model)) keep.push({ slug: current.model, label: current.model, levels: [], listed: true });
   const models: HarnessModel[] = keep.map((model) => ({
@@ -108,7 +110,7 @@ export async function readCodexConfig(target: ConfigTarget, signal?: AbortSignal
     model: shown?.model ?? snapshot?.model ?? null,
     thinkingLevel: shown ? shown.thinkingLevel : snapshot?.thinkingLevel ?? null,
     mode: snapshot?.mode ?? null,
-  });
+  }, { local: ctx !== undefined });
 }
 
 const CONFIRM_MS = 6000;
@@ -123,7 +125,7 @@ export async function configureCodex(target: ConfigTarget, changes: { model?: st
   const model = models.find((entry) => entry.slug === slug);
   const mode = changes.mode !== undefined ? CODEX_MODES.find((entry) => entry.id === changes.mode) : undefined;
   // Everything is checked before anything is typed: a refusal changes nothing.
-  if (changes.model !== undefined && !model) return { type: "rejected", code: "invalid_model", message: `Codex does not list the model ${changes.model}` };
+  if (changes.model !== undefined && !model) return { type: "rejected", code: "invalid_model", message: `Codex does not list the model ${changes.model}; this agent is Codex` };
   if (changes.thinkingLevel !== undefined) {
     if (!model) return { type: "rejected", code: "unknown_model", message: "Codex's current model could not be read from its screen; nothing was changed" };
     if (!model.levels.includes(changes.thinkingLevel)) return { type: "rejected", code: "invalid_thinking", message: `${model.label} takes reasoning ${model.levels.join(", ")}` };

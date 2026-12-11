@@ -105,7 +105,7 @@ export interface ConfigTarget {
   ref: AgentSessionRef | null;
   instanceId: string;
   /** Pane-bound adapters: the validated pane and the session's pinned Herdr request. */
-  pane?: { paneId: string; terminalId: string; request: HerdrRequestFn };
+  pane?: { paneId: string; terminalId: string; request: HerdrRequestFn; kind?: string | null };
 }
 /** What a config read or change may consult besides the process: the agent's session file as last read. */
 export interface ConfigContext {
@@ -238,6 +238,8 @@ export interface LaunchSpec {
   /** Herdr `agent.start` kind; distinct from the adapter id, which owns persistence. */
   readonly kind: string;
   args(config: ProviderSessionConfig): string[];
+  /** Optional: before a start, note the defaults the agent saves from its options; the returned function puts them back. */
+  keepDefaults?(): Promise<(() => Promise<void>) | null>;
 }
 export interface HarnessAdapter {
   /** Persistence owner and `herdr-<id>` provider prefix (unchanged). */

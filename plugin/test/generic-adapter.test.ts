@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { grokAdapter } from "../server/harness/agents/grok-adapter.js";
 import type { ProviderEvent, ProviderPrompt } from "@getpaseo/plugin/server/provider";
 import { HerdrHarnessSession } from "../server/session.js";
 import { bindingOf, parseBinding, persistenceOf } from "../server/binding.js";
@@ -19,7 +20,7 @@ const psId = vi.mocked(processInstanceId);
 const config = { cwd: "/work", env: {}, mcpServers: {}, settings: {}, persist: true };
 const prompt = (id: string, text = "hello"): ProviderPrompt => ({ clientMessageId: id, delivery: "auto", input: { type: "message", content: [{ type: "text", text }] } });
 const agentOf = (overrides: Partial<AgentInfo> = {}): AgentInfo => ({
-  terminal_id: "t1", pane_id: "pane-1", agent: "grok", name: null, agent_status: "idle", agent_session: null,
+  terminal_id: "t1", pane_id: "pane-1", agent: "gemini", name: null, agent_status: "idle", agent_session: null,
   workspace_id: "w", tab_id: "t", focused: true, screen_detection_skipped: false, state_labels: {}, tokens: {},
   launch_pending: false, interactive_ready: true, state_change_seq: 0, completion_seq: null, cwd: "/work", revision: 0, ...overrides });
 const procOf = (name: string, argv0: string | null = name, pid = 100): PaneProcessInfo => ({ pane_id: "pane-1", foreground_process_group_id: pid, tty: "/dev/ttys001",
@@ -93,7 +94,7 @@ describe("generic screen reader", () => {
   it("puts the ledger's user rows, in send order, before the screen row, and counts ids past the cap", async () => {
     const { observation } = observationOf({ text: "screen" });
     const reader = openScreenReader(observation);
-    const send = (text: string) => genericAdapter.submitPrompt({ pid: 1, ref: null, instanceId: "i", paneId: "pane-1", terminalId: "t1", agentKind: "grok" }, text,
+    const send = (text: string) => genericAdapter.submitPrompt({ pid: 1, ref: null, instanceId: "i", paneId: "pane-1", terminalId: "t1", agentKind: "gemini" }, text,
       { signal: new AbortController().signal, request: observation.request });
     expect(await send("first")).toEqual({ type: "accepted" });
     expect(await send("second")).toEqual({ type: "accepted" });
@@ -136,7 +137,8 @@ describe("generic adapter", () => {
   it("a dedicated adapter wins for its kind; the generic adapter takes the rest", () => {
     const resolver = createResolver(harnesses);
     expect(resolver.select("pi")).toBe(piAdapter);
-    expect(resolver.select("grok")).toBe(genericAdapter);
+    expect(resolver.select("gemini")).toBe(genericAdapter);
+    expect(resolver.select("grok")).toBe(grokAdapter);
     expect(resolver.select(null)).toBe(genericAdapter);
   });
 
@@ -171,20 +173,20 @@ describe("generic adapter", () => {
     const { observation } = observationOf({ text: "screen" });
     const send = (agentKind: string | null) => genericAdapter.submitPrompt({ pid: 1, ref: null, instanceId: "i", paneId: "pane-1", terminalId: "t1", agentKind }, "hi",
       { signal: new AbortController().signal, request: observation.request });
-    expect(await send("grok")).toEqual({ type: "accepted" });
+    expect(await send("gemini")).toEqual({ type: "accepted" });
     expect((await send("claude")).type).toBe("uncertain");
     expect((await send(null)).type).toBe("uncertain");
   });
 
   it("accepts an agent leader even when its process title is a version string", () => {
     expect(genericAdapter.isOccupant(procOf("2.1.314", "claude"))).toBe(true);
-    expect(genericAdapter.isOccupant(procOf("grok", null))).toBe(true);
+    expect(genericAdapter.isOccupant(procOf("gemini", null))).toBe(true);
     expect(genericAdapter.isOccupant(procOf("constructor", null))).toBe(true); // not a shell, and not an Object.prototype hit
   });
 
   it("needs a foreground leader that is actually in the process list", () => {
-    expect(genericAdapter.isOccupant({ pane_id: "p", foreground_process_group_id: null, foreground_processes: [{ pid: 5, name: "grok" }] })).toBe(false);
-    expect(genericAdapter.isOccupant({ pane_id: "p", foreground_process_group_id: 9, foreground_processes: [{ pid: 5, name: "grok" }] })).toBe(false);
+    expect(genericAdapter.isOccupant({ pane_id: "p", foreground_process_group_id: null, foreground_processes: [{ pid: 5, name: "gemini" }] })).toBe(false);
+    expect(genericAdapter.isOccupant({ pane_id: "p", foreground_process_group_id: 9, foreground_processes: [{ pid: 5, name: "gemini" }] })).toBe(false);
   });
 
   it("identifies the process instance by pid and start time", async () => {
@@ -194,7 +196,7 @@ describe("generic adapter", () => {
   });
 
   it("Stop keys: esc for a detected kind, none for an unidentified one", () => {
-    expect(genericAdapter.interruptKeysFor?.("grok")).toEqual(["esc"]);
+    expect(genericAdapter.interruptKeysFor?.("gemini")).toEqual(["esc"]);
     expect(genericAdapter.interruptKeysFor?.(null)).toEqual([]);
   });
 });
@@ -210,7 +212,7 @@ interface WorldOptions { adapter?: HarnessAdapter; agent?: Partial<AgentInfo>; p
 async function world(options: WorldOptions = {}) {
   const agent = agentOf(options.agent);
   const adapter = options.adapter ?? genericAdapter;
-  const state = { process: options.process ?? procOf("grok"), screen: "initial screen" as string | Error, promptError: null as Error | null };
+  const state = { process: options.process ?? procOf("gemini"), screen: "initial screen" as string | Error, promptError: null as Error | null };
   const log: Array<{ method: string; params?: Record<string, unknown> }> = [];
   const events: ProviderEvent[] = [];
   const request: HerdrRequestFn = async (method, params) => {

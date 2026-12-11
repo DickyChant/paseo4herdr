@@ -28,13 +28,19 @@ export async function sendKeys(pane: PaneControl, keys: readonly string[]): Prom
   await pane.request("pane.send_keys", { pane_id: pane.paneId, keys: [...keys] }, opts(pane));
 }
 
-/** Empty the input line, type `text` and press Enter. */
+/**
+ * Empty the input line, then type `text` and press Enter with Herdr's `agent.prompt`, which refuses a pane whose
+ * foreground is not the detected agent (or a blocked one) before writing, and types a slash command without letting the
+ * TUI's completion menu take the Enter (Grok's `/model` menu would). Also forwarded to agents on other machines.
+ */
 export async function typeCommand(pane: PaneControl, text: string): Promise<void> {
   await sendKeys(pane, CLEAR_LINES);
-  await pane.request("pane.send_text", { pane_id: pane.paneId, text }, opts(pane));
-  // The TUI may still be drawing the slash-command menu for the typed text; Enter right away can pick a menu entry.
-  await sleep(300, pane.signal);
-  await sendKeys(pane, ["enter"]);
+  await pane.request("agent.prompt", { target: pane.paneId, text }, opts(pane));
+}
+
+/** Lines of the screen matching `pattern`, as their match results (for "one more reply than before" checks). */
+export function matches(lines: readonly string[], pattern: RegExp): RegExpExecArray[] {
+  return lines.flatMap((line) => { const match = pattern.exec(line); return match ? [match] : []; });
 }
 
 export function sleep(ms: number, signal?: AbortSignal): Promise<void> {

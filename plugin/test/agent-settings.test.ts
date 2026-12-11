@@ -8,6 +8,9 @@ import {
 } from "../server/harness/agents/claude-settings.js";
 import { codexModeOf, mapCodexRecord } from "../server/harness/agents/codex.js";
 import { codexConfig, codexFooter, codexLaunchArgs, configureCodex } from "../server/harness/agents/codex-settings.js";
+import { configureGrok, grokFooter, grokLaunchArgs, grokNames, onlyDefaultsChanged, parseGrokModels, setGrokModels } from "../server/harness/agents/grok-settings.js";
+import { grokAdapter } from "../server/harness/agents/grok-adapter.js";
+import { remoteAdapter } from "../server/harness/remote/adapter.js";
 import { claudeAdapter, codexAdapter, cursorAdapter } from "../server/harness/agents/adapter.js";
 import { TimelineBuilder } from "../server/harness/agents/timeline.js";
 import { ModelCache } from "../server/config.js";
@@ -56,6 +59,7 @@ class FakePane {
     this.sent.push({ method, params });
     if (method === "pane.read") return { type: "pane_read", read: { pane_id: "p", text: this.screen.join("\n") } };
     if (method === "pane.send_text") this.typed += String(params.text);
+    if (method === "agent.prompt") this.onText(String(params.text));
     if (method === "pane.send_keys") {
       for (const key of params.keys as string[]) {
         if (key === "ctrl+u") this.typed = "";
@@ -65,7 +69,7 @@ class FakePane {
     }
     return {};
   };
-  get typedCommands() { return this.sent.filter((entry) => entry.method === "pane.send_text").map((entry) => entry.params.text); }
+  get typedCommands() { return this.sent.filter((entry) => entry.method === "agent.prompt").map((entry) => entry.params.text); }
 }
 const target = (pane: FakePane): ConfigTarget => ({ pid: 1, ref: null, instanceId: "i", pane: { paneId: "p", terminalId: "t", request: pane.request } });
 function snapshots(initial: Partial<TranscriptSnapshot>) {
@@ -234,7 +238,7 @@ describe("Codex settings", () => {
     const result = await configureCodex(target(pane), { mode: "full-access" }, undefined, snapshots({}).ctx);
     expect(result).toMatchObject({ type: "configured", config: { mode: "full-access" } });
     expect(pane.sent.filter((entry) => entry.method === "pane.send_keys").flatMap((entry) => entry.params.keys as string[]).filter((key) => key !== "ctrl+u"))
-      .toEqual(["enter", "3", "1"]);
+      .toEqual(["3", "1"]);
   });
 });
 
@@ -246,5 +250,103 @@ describe("adapters", () => {
     expect(claudeAdapter.launch?.kind).toBe("claude");
     expect(codexAdapter.launch?.kind).toBe("codex");
     expect(cursorAdapter.launch).toBeUndefined();
+  });
+});
+
+describe("Grok settings", () => {
+  const footer = (text: string) => `  ╰────────────────────── ${text} ─╯`;
+  beforeEach(() => setGrokModels(["grok-4.7", "grok-4.6", "claude-opus-5-5"]));
+  afterEach(() => setGrokModels(null));
+
+  it("reads model, effort and mode from the input box border, and lists `grok models`", () => {
+    expect(grokFooter(["  │ ❯   │", footer("Grok 4.6 (low) · plan"), "  Shift+Tab:mode"])).toEqual({ label: "Grok 4.6", thinkingLevel: "low", mode: "plan" });
+    expect(grokFooter([footer("Grok 4.7 (high) · always-approve")])?.mode).toBe("bypassPermissions");
+    expect(grokFooter([footer("Grok 4.7 (high) · auto-review")])?.mode).toBe("auto");
+    expect(grokFooter([footer("Grok 4.7 (high)")])).toEqual({ label: "Grok 4.7", thinkingLevel: "high", mode: null });
+    expect(grokNames("grok-4.6", "Grok 4.6")).toBe(true);
+    expect(grokNames("claude-opus-5-5", "Opus 5.5")).toBe(true);
+    expect(grokNames("grok-4.6", "Grok 4.7")).toBe(false);
+    expect(parseGrokModels("Default model: default\n\nAvailable models:\n  * default (default)\n  - grok-4.7\n  - gpt-6-sol\n")).toEqual(["grok-4.7", "gpt-6-sol"]);
+  });
+
+  it("starts a new agent with -m, --reasoning-effort and --permission-mode", () => {
+    expect(grokLaunchArgs({ ...base, model: "grok-4.6", thinkingOption: "low", mode: "plan" }))
+      .toEqual(["-m", "grok-4.6", "--reasoning-effort", "low", "--permission-mode", "plan"]);
+    expect(() => grokLaunchArgs({ ...base, model: "a b" })).toThrow();
+  });
+
+  it("puts its config back only when nothing but the saved defaults changed", () => {
+    const before = "[models]\ndefault = \"default\"\n";
+    expect(onlyDefaultsChanged(before, "[models]\ndefault = \"grok-4.6\"\ndefault_reasoning_effort = \"low\"\n\n[ui]\npermission_mode = \"ask\"\n")).toBe(true);
+    expect(onlyDefaultsChanged(before, "[models]\ndefault = \"grok-4.6\"\n[mcp]\nx = 1\n")).toBe(false);
+  });
+
+  it("switches model with effort through /model, cycles the mode, and restores the saved defaults", async () => {
+    const dir = join(home, "grok");
+    mkdirSync(dir, { recursive: true });
+    process.env.GROK_HOME = dir;
+    const original = "[models]\ndefault = \"default\"\n";
+    writeFileSync(join(dir, "config.toml"), original);
+    const pane = new FakePane();
+    let state = { label: "Grok 4.6", level: "low", mode: "plan" };
+    const draw = () => { pane.screen = [footer(`${state.label} (${state.level}) · ${state.mode}`)]; };
+    draw();
+    pane.onText = (text) => {
+      if (text === "/model grok-4.7 high") { state = { ...state, label: "Grok 4.7", level: "high" }; writeFileSync(join(dir, "config.toml"), "[models]\ndefault = \"grok-4.7\"\n"); }
+      draw();
+    };
+    const cycle = ["plan", "ask", "auto-review", "always-approve"];
+    pane.onKey = (key) => { if (key === "shift+tab") { state = { ...state, mode: cycle[(cycle.indexOf(state.mode) + 1) % cycle.length]! }; draw(); } };
+    try {
+      const result = await configureGrok(target(pane), { model: "grok-4.7", thinkingLevel: "high", mode: "auto" }, undefined, snapshots({}).ctx);
+      expect(pane.typedCommands).toEqual(["/model grok-4.7 high"]);
+      expect(result).toMatchObject({ type: "configured", config: { model: "grok-4.7", thinkingLevel: "high", mode: "auto" } });
+      expect(readFileSync(join(dir, "config.toml"), "utf8")).toBe(original);
+      expect(await configureGrok(target(pane), { model: "gpt-9" }, undefined, snapshots({}).ctx)).toMatchObject({ type: "rejected", code: "invalid_model" });
+      expect(await configureGrok(target(pane), { mode: "dontAsk" }, undefined, snapshots({}).ctx)).toMatchObject({ type: "rejected", code: "mode_unavailable" });
+      expect(state.mode).toBe("auto-review");
+    } finally { delete process.env.GROK_HOME; }
+  });
+});
+
+describe("agents on other machines", () => {
+  beforeEach(() => setGrokModels(["grok-4.7"]));
+  afterEach(() => setGrokModels(null));
+  const remote = (pane: FakePane, kind: string): ConfigTarget => ({ ...target(pane), pane: { ...target(pane).pane!, kind } });
+
+  it("Claude Code: confirmed by a new reply line on screen, nothing restored, other kinds' models refused", async () => {
+    writeClaudeSettings({ model: "fable" });
+    const pane = new FakePane();
+    pane.screen = ["▝▜██████▀  Opus 5.5 with low effort · Claude Ultra", "  ⎿  Set model to Sonnet 5.5 and saved as your default for new sessions", "  ⏸ manual mode on"];
+    pane.onText = (text) => { if (text === "/model claude-sonnet-5-5") pane.screen = [...pane.screen.slice(0, -1), "  ⎿  Set model to Sonnet 5.5 and saved as your default for new sessions", "  ⏸ manual mode on"]; };
+    const read = await remoteAdapter.readConfig!(remote(pane, "claude"));
+    expect(read).toMatchObject({ model: "claude-sonnet-5-5", mode: "manual" });
+    expect(read.models.map((model) => model.id)).toEqual(expect.arrayContaining(["claude-opus-5-5", "grok-4.7"]));
+    const result = await remoteAdapter.configure!(remote(pane, "claude"), { model: "claude-sonnet-5-5" });
+    expect(result).toMatchObject({ type: "configured", config: { model: "claude-sonnet-5-5" } });
+    expect(JSON.parse(readFileSync(join(home, "claude", "settings.json"), "utf8"))).toEqual({ model: "fable" });
+    expect(await remoteAdapter.configure!(remote(pane, "claude"), { model: "grok-4.7" })).toMatchObject({ type: "rejected", code: "invalid_model" });
+  });
+
+  it("refuses kinds without settings and lists every kind's models for the provider", async () => {
+    const pane = new FakePane();
+    expect(await remoteAdapter.configure!(remote(pane, "gemini"), { model: "x" })).toMatchObject({ type: "rejected", code: "unsupported" });
+    await expect(remoteAdapter.readConfig!(remote(pane, "gemini"))).rejects.toThrow();
+    const catalog = await remoteAdapter.catalog!();
+    expect(catalog.models.map((model) => model.id)).toEqual(expect.arrayContaining(["claude-fable-5-2", "grok-4.7"]));
+    expect(capabilitiesFor(remoteAdapter)).toContain("session.configure");
+    expect(capabilitiesFor(grokAdapter)).toContain("session.configure");
+    expect(grokAdapter.launch?.kind).toBe("grok");
+  });
+});
+
+describe("starting an agent that saves its options", () => {
+  it("puts the defaults back after the start, even when it fails", async () => {
+    const { launchAgent } = await import("../server/launch.js");
+    const calls: string[] = [];
+    const adapter = { ...grokAdapter, launch: { kind: "grok", args: () => [], keepDefaults: async () => { calls.push("kept"); return async () => { calls.push("restored"); }; } } };
+    await expect(launchAgent({ request: async () => { throw new Error("no herdr"); }, checkDirectory: async () => { throw new Error("missing"); } },
+      adapter, { ...base, cwd: "/nowhere" }, new AbortController().signal)).rejects.toThrow();
+    expect(calls).toEqual(["kept", "restored"]);
   });
 });

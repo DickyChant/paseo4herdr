@@ -88,7 +88,7 @@ export class ConfigController {
     if (this.adapter.binding === "pane") {
       const paneId = this.session.state.paneId;
       return paneId ? { pid: occupant.pid, ref: sessionRef, instanceId: occupant.instanceId,
-        pane: { paneId, terminalId, request: this.session.deps.request } } : null;
+        pane: { paneId, terminalId, request: this.session.deps.request, kind: this.session.agentKind } } : null;
     }
     return sessionRef ? { pid: occupant.pid, ref: sessionRef, instanceId: occupant.instanceId } : null;
   }

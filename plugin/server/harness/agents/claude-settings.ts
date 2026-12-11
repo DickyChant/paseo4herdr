@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ProviderSessionConfig } from "@getpaseo/plugin/server/provider";
 import type { ConfigContext, ConfigTarget, ConfigureResult, HarnessConfig, HarnessMode, HarnessModel } from "../types.js";
-import { readScreen, sendKeys, sleep, typeCommand, waitFor, type PaneControl } from "./pane-control.js";
+import { matches, readScreen, sendKeys, sleep, typeCommand, waitFor, type PaneControl } from "./pane-control.js";
 
 /**
  * Claude Code's model, effort and permission mode.
@@ -62,9 +62,9 @@ export function claudeModeId(recorded: string): string {
 
 /** `Set model to `X`` and `Set effort level to x` replies of `/model` and `/effort`. */
 export function claudeSettingsReply(text: string): { model?: string; thinkingLevel?: string } | undefined {
-  const model = /Set model to `?([^`\n]+?)`?(?: and saved| for this session|\s*$)/.exec(text)?.[1];
+  const model = MODEL_REPLY.exec(text)?.[1];
   if (model) return { model: claudeModelId(model) };
-  const effort = /Set effort level to (\w+)/.exec(text)?.[1];
+  const effort = EFFORT_REPLY.exec(text)?.[1];
   return effort ? { thinkingLevel: effort } : undefined;
 }
 
@@ -84,6 +84,25 @@ export function claudeBanner(lines: readonly string[]): { model: string; thinkin
   return undefined;
 }
 
+/** The footer's effort indicator, `◐ medium · /effort`, shown while the level differs from the model default. */
+export function claudeFooterEffort(lines: readonly string[]): string | undefined {
+  for (let index = lines.length - 1; index >= Math.max(0, lines.length - 8); index--) {
+    const level = /\b(low|medium|high|xhigh|max) · \/effort\b/.exec(lines[index]!)?.[1];
+    if (level) return level;
+  }
+  return undefined;
+}
+
+const MODEL_REPLY = /Set model to `?([^`\n]+?)`?(?: and saved| for this session|\s*$)/;
+const EFFORT_REPLY = /Set effort level to (\w+)/;
+
+/** The newest `/model` and `/effort` replies still on screen. */
+function lastReply(lines: readonly string[]): { model?: string; thinkingLevel?: string } {
+  const model = matches(lines, MODEL_REPLY).at(-1)?.[1];
+  const level = matches(lines, EFFORT_REPLY).at(-1)?.[1];
+  return { ...(model ? { model: claudeModelId(model) } : {}), ...(level ? { thinkingLevel: level } : {}) };
+}
+
 function settingsPath(): string {
   return join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "settings.json");
 }
@@ -100,8 +119,10 @@ function savedEffort(defaults: SavedDefaults, model: string): string | undefined
 }
 
 /** The model list, with `current` (and any model the session file names) included. */
-export function claudeConfig(current: { model?: string | null; thinkingLevel?: string | null; mode?: string | null }): HarnessConfig {
-  const defaults = readDefaultsSync();
+export function claudeConfig(current: { model?: string | null; thinkingLevel?: string | null; mode?: string | null },
+  { local = true }: { local?: boolean } = {}): HarnessConfig {
+  // Another machine's saved defaults can't be read; this PC's would be wrong there.
+  const defaults = local ? readDefaultsSync() : {};
   const configured = typeof defaults.model === "string" ? claudeModelId(defaults.model) : null;
   const ids = [...CLAUDE_MODELS.map((model) => model.id)];
   for (const extra of [configured, current.model]) if (extra && !ids.includes(extra)) ids.push(extra);
@@ -136,19 +157,24 @@ export async function readClaudeConfig(target: ConfigTarget, signal?: AbortSigna
   const snapshot = await ctx?.snapshot().catch(() => null) ?? null;
   let mode: string | undefined;
   let banner: ReturnType<typeof claudeBanner>;
+  let shown: { model?: string; thinkingLevel?: string } = {};
+  let footerEffort: string | undefined;
   if (target.pane) {
     try {
       const lines = await readScreen({ ...target.pane, ...(signal ? { signal } : {}) });
       mode = claudeFooterMode(lines);
       banner = claudeBanner(lines);
+      shown = lastReply(lines);
+      footerEffort = claudeFooterEffort(lines);
     } catch { /* unreadable now */ }
   }
-  // The session file is newer than the banner once it names a model; before the first answer only the banner knows.
+  // The session file is newer than the screen once it names a model; before the first answer (or with no session file,
+  // on another machine) the screen's latest /model reply, then the start banner, say it.
   return claudeConfig({
-    model: snapshot?.model ?? banner?.model ?? null,
-    thinkingLevel: snapshot?.thinkingLevel ?? banner?.thinkingLevel ?? null,
+    model: snapshot?.model ?? shown.model ?? banner?.model ?? null,
+    thinkingLevel: snapshot?.thinkingLevel ?? footerEffort ?? shown.thinkingLevel ?? banner?.thinkingLevel ?? null,
     mode: mode ?? snapshot?.mode ?? null,
-  });
+  }, { local: ctx !== undefined });
 }
 
 const CONFIRM_MS = 8000;
@@ -156,33 +182,43 @@ const PRESS_MS = 1500;
 
 export async function configureClaude(target: ConfigTarget, changes: { model?: string; thinkingLevel?: string; mode?: string },
   signal?: AbortSignal, ctx?: ConfigContext): Promise<ConfigureResult> {
-  if (!target.pane || !ctx) return { type: "rejected", code: "unsupported", message: "This Claude Code agent has no pane to type into" };
+  if (!target.pane) return { type: "rejected", code: "unsupported", message: "This Claude Code agent has no pane to type into" };
   const pane: PaneControl = { ...target.pane, ...(signal ? { signal } : {}) };
   // Everything is checked before anything is typed: a refusal changes nothing.
   const model = changes.model !== undefined ? claudeModelId(changes.model) : undefined;
-  if (model !== undefined && !SAFE_MODEL_ID.test(model)) return { type: "rejected", code: "invalid_model", message: `Unknown model ${changes.model}` };
+  if (model !== undefined && (!SAFE_MODEL_ID.test(model) || !/^claude-/.test(model))) {
+    return { type: "rejected", code: "invalid_model", message: `${changes.model} is not a Claude model; this agent is Claude Code` };
+  }
   if (changes.thinkingLevel !== undefined && !(CLAUDE_EFFORTS as readonly string[]).includes(changes.thinkingLevel)) {
     return { type: "rejected", code: "invalid_thinking", message: `Claude Code's effort is one of ${CLAUDE_EFFORTS.join(", ")}` };
   }
   if (changes.mode !== undefined && !CLAUDE_MODES.some((mode) => mode.id === changes.mode)) {
     return { type: "rejected", code: "invalid_mode", message: `Unknown permission mode ${changes.mode}` };
   }
-  const before = await ctx.snapshot();
-  const saved = await readSavedDefaults();
+  // On this PC the session file confirms a change and the saved defaults are put back; on another machine (no `ctx`)
+  // only the screen can confirm it, and that machine's saved defaults change as they would from its terminal.
+  const before = ctx ? await ctx.snapshot() : null;
+  const saved = ctx ? await readSavedDefaults() : null;
+  /** Type `command`, then wait until the session file (or, without one, one more reply line on screen) shows `want`. */
+  const run = async (command: string, field: "model" | "thinkingLevel", reply: RegExp, want: string, normalize: (value: string) => string) => {
+    const count = ctx ? 0 : matches(await readScreen(pane), reply).length;
+    await typeCommand(pane, command);
+    return waitFor(async () => {
+      if (ctx) return (await ctx.snapshot())?.[field] === want ? true : undefined;
+      const found = matches(await readScreen(pane), reply);
+      return found.length > count && normalize(found.at(-1)![1]!) === want ? true : undefined;
+    }, CONFIRM_MS, signal);
+  };
   let typed = false;
   try {
     if (model !== undefined && model !== before?.model) {
       typed = true;
-      await typeCommand(pane, `/model ${model}`);
-      const done = await waitFor(async () => (await ctx.snapshot())?.model === model ? true : undefined, CONFIRM_MS, signal);
-      if (!done) return { type: "uncertain", message: `Claude Code did not confirm the switch to ${model}.` };
+      if (!await run(`/model ${model}`, "model", MODEL_REPLY, model, claudeModelId)) return { type: "uncertain", message: `Claude Code did not confirm the switch to ${model}.` };
     }
     const level = changes.thinkingLevel;
-    if (level !== undefined && (await ctx.snapshot())?.thinkingLevel !== level) {
+    if (level !== undefined && (!ctx || (await ctx.snapshot())?.thinkingLevel !== level)) {
       typed = true;
-      await typeCommand(pane, `/effort ${level}`);
-      const done = await waitFor(async () => (await ctx.snapshot())?.thinkingLevel === level ? true : undefined, CONFIRM_MS, signal);
-      if (!done) return { type: "uncertain", message: `Claude Code did not confirm effort ${level}.` };
+      if (!await run(`/effort ${level}`, "thinkingLevel", EFFORT_REPLY, level, (value) => value)) return { type: "uncertain", message: `Claude Code did not confirm effort ${level}.` };
     }
     if (changes.mode !== undefined) {
       const result = await cycleMode(pane, changes.mode, signal);

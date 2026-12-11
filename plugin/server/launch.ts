@@ -116,6 +116,21 @@ export async function launchAgent(
   config: ProviderSessionConfig,
   signal: AbortSignal,
 ): Promise<LaunchResult> {
+  // An agent that saves its start options as the user's defaults (Grok) puts them back once the start is over.
+  const restore = adapter.launch?.keepDefaults ? await adapter.launch.keepDefaults().catch(() => null) : null;
+  try {
+    return await launchAgentOnce(deps, adapter, config, signal);
+  } finally {
+    if (restore) await restore().catch(() => {});
+  }
+}
+
+async function launchAgentOnce(
+  deps: LaunchDeps,
+  adapter: HarnessAdapter,
+  config: ProviderSessionConfig,
+  signal: AbortSignal,
+): Promise<LaunchResult> {
   const launch = adapter.launch;
   if (!launch) throw new LaunchError(`${adapter.label} agents can't be created from Paseo.`, "start_rejected");
   const kind = launch.kind;

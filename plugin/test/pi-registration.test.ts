@@ -27,7 +27,7 @@ describe("Pi cutover", () => {
       on: vi.fn(),
     } as unknown as PluginServerContext);
     try {
-      expect(registerProvider.mock.calls.map(([provider]) => provider.id)).toEqual(["herdr-pi", "herdr-claude", "herdr-codex", "herdr-cursor", "herdr-dsh", "herdr-generic", "herdr-remote"]);
+      expect(registerProvider.mock.calls.map(([provider]) => provider.id)).toEqual(["herdr-pi", "herdr-claude", "herdr-codex", "herdr-cursor", "herdr-dsh", "herdr-grok", "herdr-generic", "herdr-remote"]);
       expect(registerProvider.mock.calls[0][0]).toMatchObject({ label: "Pi (Herdr)", icon: "assets/pi-herdr.svg" });
       expect(getHarness("omp")).toBeUndefined();
     } finally {

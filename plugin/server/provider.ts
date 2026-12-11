@@ -210,8 +210,8 @@ export function createHerdrProvider(
               for (const session of sessions.values()) {
                 if (await session.config.refreshModels().catch(() => false)) { refreshed = true; break; }
               }
-              // Without one, an adapter that can list its models on its own (local files) does it.
-              if (!refreshed && adapter.catalog && !hooks.machines) {
+              // Without one, an adapter that can list its models on its own (local files, `grok models`) does it.
+              if (!refreshed && adapter.catalog) {
                 try { modelCache.update(await adapter.catalog()); } catch { /* keep the configured default */ }
               }
             }

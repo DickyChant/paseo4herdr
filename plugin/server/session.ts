@@ -134,6 +134,8 @@ export class HerdrHarnessSession {
   private validationSeq = 0;
   private committedSeq = 0;
   private committed: AgentInfo | null = null;
+  /** Herdr's agent kind for the pane as last validated (null: none detected or not validated yet). */
+  get agentKind(): string | null { return this.committed?.agent ?? null; }
   /** Paseo's id for this agent (from the provider env at open); lets management RPCs reach the live session. */
   paseoAgentId: string | null = null;
   /**
