@@ -181,6 +181,7 @@ export class AgentTranscriptReader implements TranscriptReader {
       ...(built?.settings?.model !== undefined ? { model: built.settings.model } : {}),
       ...(built?.settings?.thinkingLevel !== undefined ? { thinkingLevel: built.settings.thinkingLevel } : {}),
       ...(built?.settings?.mode !== undefined ? { mode: built.settings.mode } : {}),
+      ...(built?.settings?.usage !== undefined ? { contextUsage: built.settings.usage } : {}),
       extendsPrevious: () => true,
     };
   }

@@ -188,7 +188,19 @@ export class HerdrHarnessSession {
     else this.deps.emit(event);
   }
   /** Called after every accepted transcript snapshot: terminal-made model/thinking changes surface here. */
-  onSnapshot(previous: TranscriptSnapshot | null, snapshot: TranscriptSnapshot): void { this.config.onSnapshot(previous, snapshot); }
+  onSnapshot(previous: TranscriptSnapshot | null, snapshot: TranscriptSnapshot): void {
+    this.config.onSnapshot(previous, snapshot);
+    if (snapshot.contextUsage) {
+      const key = JSON.stringify(snapshot.contextUsage);
+      if (key !== this.usageKey) { this.usageKey = key; this.usage = snapshot.contextUsage; this.emitUsage(); }
+    }
+  }
+  /** The latest context/token usage the transcript recorded, re-sent once a bound chat's host is listening. */
+  private usage: NonNullable<TranscriptSnapshot["contextUsage"]> | null = null;
+  private usageKey = "";
+  private emitUsage(): void {
+    if (this.usage) this.emit({ type: "session.usage", sessionId: this.sessionId, usage: { ...this.usage } });
+  }
   persist(): void { this.emit({ type: "session.persistence", sessionId: this.sessionId, persistence: persistenceOf(this.state.binding) }); }
 
   /**
@@ -383,6 +395,7 @@ export class HerdrHarnessSession {
     if (!rows || this.isAborted) return;
     for (const row of rows) this.emit({ type: "timeline.item", sessionId: this.sessionId, item: row.item, timestamp: row.timestamp });
     for (const event of held) this.emit(event);
+    this.emitUsage();
   }
 
   /**

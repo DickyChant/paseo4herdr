@@ -48,6 +48,8 @@ export class FakeTranscript {
   /** P3.5: what the transcript chain records as the last model / thinking level (undefined = nothing recorded). */
   model: string | undefined;
   thinkingLevel: string | null | undefined;
+  /** Context/token usage the transcript records (undefined = none). */
+  contextUsage: { contextWindowUsedTokens?: number; contextWindowMaxTokens?: number } | undefined;
 
   set(entries: FakeTranscriptEntry[]): void {
     this.entries = [...entries];
@@ -219,6 +221,7 @@ export function makeFakeAdapter(transcript?: FakeTranscript, options: FakeAdapte
           timestamps,
           ...(store.model !== undefined ? { model: store.model } : {}),
           ...(store.thinkingLevel !== undefined ? { thinkingLevel: store.thinkingLevel } : {}),
+          ...(store.contextUsage !== undefined ? { contextUsage: { ...store.contextUsage } } : {}),
           turnState: !store.lastEntry || store.lastEntry.kind === "assistant" ? "idle" : "working",
           ...(store.lastEntry?.kind === "assistant" ? { lastTurnEnd: store.lastEntry.end ?? "completed", lastTurnEndId: store.lastEntry.id } : {}),
           chainHead: items.at(-1)?.id ?? null,

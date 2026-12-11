@@ -286,3 +286,21 @@ it("answers the request exactly once when the adapter throws or the session clos
   await closed.session.configure("after", { model: "fake/plain" });
   expect(answers(closed.events, "after")).toHaveLength(1);
 });
+
+it("sends the transcript's context usage once per change", async () => {
+  const { session, store, events } = await setup();
+  const usages = () => events.flatMap((event) => event.type === "session.usage" ? [event.usage] : []);
+  expect(usages()).toEqual([]);
+  store.contextUsage = { contextWindowUsedTokens: 1000, contextWindowMaxTokens: 200000 };
+  store.append({ id: "u2", kind: "user", text: "later" });
+  store.append({ id: "a2", kind: "assistant", text: "later answer" });
+  await session.live.reconcile();
+  await session.live.reconcile();
+  expect(usages()).toEqual([{ contextWindowUsedTokens: 1000, contextWindowMaxTokens: 200000 }]);
+  store.contextUsage = { contextWindowUsedTokens: 5000, contextWindowMaxTokens: 200000 };
+  store.append({ id: "u3", kind: "user", text: "again" });
+  store.append({ id: "a3", kind: "assistant", text: "again answer" });
+  await session.live.reconcile();
+  expect(usages().at(-1)).toEqual({ contextWindowUsedTokens: 5000, contextWindowMaxTokens: 200000 });
+  expect(usages()).toHaveLength(2);
+});

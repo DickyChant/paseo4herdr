@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { blockText, isoTime, maybeJson, record, str, type RecordMapper, type Row, type TimelineBuilder } from "./timeline.js";
+import { blockText, isoTime, maybeJson, record, str, type AgentUsage, type RecordMapper, type Row, type TimelineBuilder } from "./timeline.js";
 
 /**
  * Codex's rollout files: `~/.codex/sessions/YYYY/MM/DD/rollout-<local time>-<thread id>.jsonl` (or `$CODEX_HOME`), one
@@ -139,6 +139,24 @@ function legacyResponseItem(builder: TimelineBuilder, payload: Row, key: string,
   }
 }
 
+/**
+ * A rollout's `token_count` event: the latest call's tokens (`last_token_usage`; its input includes the cached part)
+ * and the model's window (`model_context_window`).
+ */
+export function codexUsage(info: unknown): AgentUsage | undefined {
+  const value = record(info);
+  const last = record(value?.last_token_usage);
+  if (!last) return undefined;
+  const num = (source: Record<string, unknown>, key: string) => typeof source[key] === "number" && Number.isFinite(source[key]) ? source[key] as number : 0;
+  const input = num(last, "input_tokens");
+  const output = num(last, "output_tokens");
+  const total = num(last, "total_tokens") || input + output;
+  if (total <= 0) return undefined;
+  const max = typeof value?.model_context_window === "number" && value.model_context_window > 0 ? value.model_context_window : undefined;
+  return { inputTokens: input, cachedInputTokens: num(last, "cached_input_tokens"), outputTokens: output, contextWindowUsedTokens: total,
+    ...(max ? { contextWindowMaxTokens: max } : {}) };
+}
+
 export const mapCodexRecord: RecordMapper = (builder, value, key) => {
   const payload = record(value.payload);
   if (!payload) return;
@@ -148,6 +166,11 @@ export const mapCodexRecord: RecordMapper = (builder, value, key) => {
     if (typeof payload.effort === "string" || payload.effort === null) builder.settings.thinkingLevel = payload.effort;
     const mode = codexModeOf(payload);
     if (mode) builder.settings.mode = mode;
+    return;
+  }
+  if (value.type === "event_msg" && payload.type === "token_count") {
+    const usage = codexUsage(payload.info);
+    if (usage) builder.settings.usage = usage;
     return;
   }
   if (value.type === "event_msg") {

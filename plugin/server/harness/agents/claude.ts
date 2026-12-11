@@ -1,6 +1,34 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { claudeModeId, claudeSettingsReply } from "./claude-settings.js";
+import type { AgentUsage } from "./timeline.js";
+
+/**
+ * Context window of a Claude model in tokens. Claude Code doesn't record it, so it comes from the model id: the Claude 5
+ * family, Opus 4.6-4.8 and Sonnet 4.6 have 1M; older models 200K. Unknown ids get none (the meter then shows no total).
+ */
+export function claudeContextWindow(model: string | undefined): number | undefined {
+  if (!model) return undefined;
+  if (/^claude-(fable|mythos|opus|sonnet|haiku)-5\b|^claude-opus-4-[678]\b|^claude-sonnet-4-6\b|\[1m\]/.test(model)) return 1_000_000;
+  if (/^claude-(opus|sonnet|haiku)-(4|3)/.test(model)) return 200_000;
+  return undefined;
+}
+
+/** One assistant record's `usage`: the context it used is everything sent in (uncached, cache writes and cache reads). */
+export function claudeUsage(raw: unknown, model: string | undefined): AgentUsage | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const value = raw as Record<string, unknown>;
+  const num = (key: string) => typeof value[key] === "number" && Number.isFinite(value[key]) ? value[key] as number : 0;
+  const input = num("input_tokens");
+  const written = num("cache_creation_input_tokens");
+  const read = num("cache_read_input_tokens");
+  const output = num("output_tokens");
+  const used = input + written + read;
+  if (used <= 0) return undefined;
+  const max = claudeContextWindow(model);
+  return { inputTokens: input + written + read, cachedInputTokens: read, outputTokens: output, contextWindowUsedTokens: used,
+    ...(max ? { contextWindowMaxTokens: max } : {}) };
+}
 import { blockText, bounded, isoTime, record, str, type RecordMapper, type Row, type TimelineBuilder } from "./timeline.js";
 
 /**
@@ -139,6 +167,10 @@ export const mapClaudeRecord: RecordMapper = (builder, value, fallbackKey) => {
       }
       if (typeof message.model === "string" && /^claude-/.test(message.model)) builder.settings.model = message.model;
       if (typeof value.effort === "string") builder.settings.thinkingLevel = value.effort;
+      if (value.isSidechain !== true) {
+        const usage = claudeUsage(message.usage, typeof message.model === "string" ? message.model : builder.settings.model);
+        if (usage) builder.settings.usage = usage;
+      }
       assistantRecord(builder, message, key, at);
       return;
     }

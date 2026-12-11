@@ -157,7 +157,16 @@ export interface BuiltTimeline {
 }
 
 /** The agent's model, thinking level and permission mode as its session file last recorded them; absent = not recorded. */
-export interface AgentSettings { model?: string; thinkingLevel?: string | null; mode?: string }
+/** Tokens of the latest model call, as the agent's own records give them (Paseo's context meter). */
+export interface AgentUsage {
+  inputTokens?: number;
+  cachedInputTokens?: number;
+  outputTokens?: number;
+  contextWindowUsedTokens?: number;
+  contextWindowMaxTokens?: number;
+}
+
+export interface AgentSettings { model?: string; thinkingLevel?: string | null; mode?: string; usage?: AgentUsage }
 
 /**
  * Incremental row builder for one transcript file. `namespace` prefixes every row id, so rows from two files (or two

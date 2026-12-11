@@ -59,6 +59,8 @@ export interface TranscriptSnapshot {
   thinkingLevel?: string | null;
   /** Last recorded permission/approval mode id (the adapter's own ids); undefined when the transcript records none. */
   mode?: string;
+  /** Tokens of the latest model call and the context window, for Paseo's context meter; undefined when not recorded. */
+  contextUsage?: { inputTokens?: number; cachedInputTokens?: number; outputTokens?: number; contextWindowUsedTokens?: number; contextWindowMaxTokens?: number };
   extendsPrevious(previous: TranscriptSnapshot): boolean;
 }
 
