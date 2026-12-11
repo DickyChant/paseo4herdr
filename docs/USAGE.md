@@ -131,7 +131,7 @@ If you switch sessions with `/new` or `/resume` in the terminal, the old Paseo c
 
 A chat can't change its agent, because the conversation lives in that agent's own history. Instead, type `/continue-in codex`, `/continue-in claude` or `/continue-in grok` in the chat, or pick **Continue this chat in …** in the Command Center (Ctrl+K). `/continue-in` with no name switches between Claude Code and Codex.
 
-The daemon writes the chat's messages to a private file under `~/.cache/paseo-herdr/attachments/` (newest first when it is long; tool calls and reasoning are left out). It then starts the other agent in the same folder, with its default settings, and asks it to read that file, summarize where things stand and wait for your go-ahead. The new chat appears in the same workspace; the old chat and its agent are left as they are. This works for Herdr agents on this PC, not for chats with agents on other machines.
+The daemon writes the chat's messages to a private file under `~/.cache/paseo-herdr/attachments/` (the oldest messages are left out when it is long; tool calls and reasoning are always left out). It then starts the other agent in the same folder, with its default settings, and asks it to read that file, summarize where things stand and wait for your go-ahead. The new chat appears in the same workspace; the old chat and its agent are left as they are. This works for Herdr agents on this PC, not for chats with agents on other machines.
 
 ## Grok
 
