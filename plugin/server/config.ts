@@ -1,7 +1,7 @@
 import type {
-  ProviderCatalog, ProviderConfigChanges, ProviderConfigState, ProviderModel,
+  ProviderCatalog, ProviderConfigChanges, ProviderConfigState, ProviderMode, ProviderModel,
 } from "@getpaseo/plugin/server/provider";
-import type { ConfigTarget, HarnessAdapter, HarnessConfig, HarnessModel, TranscriptSnapshot } from "./harness/types.js";
+import type { ConfigContext, ConfigTarget, HarnessAdapter, HarnessConfig, HarnessModel, TranscriptSnapshot } from "./harness/types.js";
 import type { HerdrHarnessSession } from "./session.js";
 import { NATIVE_DEFAULT_MODEL } from "../shared/model.js";
 
@@ -14,18 +14,26 @@ export const CATALOG_STALE_MS = 5 * 60 * 1000;
 const READ_TIMEOUT_MS = 8000;
 const REFRESH_TIMEOUT_MS = 4000;
 
+/** The adapter's modes in Paseo's shape (the chat's mode picker lists `session.config`'s copy). */
+function providerModes(config: HarnessConfig | null): ProviderMode[] {
+  return (config?.modes ?? []).map((mode) => ({ id: mode.id, label: mode.label,
+    ...(mode.description ? { description: mode.description } : {}), ...(mode.unattended ? { isUnattended: true } : {}) }));
+}
+
 /** Install-wide model list from the most recent successful config read of any session. */
 export class ModelCache {
   private config: HarnessConfig | null = null;
   private readAt = 0;
   update(config: HarnessConfig): void { this.config = config; this.readAt = Date.now(); }
   get models(): readonly HarnessModel[] | null { return this.config?.models ?? null; }
+  get current(): HarnessConfig | null { return this.config; }
   get empty(): boolean { return this.config === null; }
   get stale(): boolean { return this.config === null || Date.now() - this.readAt > CATALOG_STALE_MS; }
 
   catalog(): ProviderCatalog {
     const config = this.config;
     if (!config) return { models: [{ id: NATIVE_DEFAULT_MODEL, label: "Configured default", isDefault: true }], modes: [] };
+    const modes = providerModes(config);
     const labelCount = new Map<string, number>();
     for (const model of config.models) labelCount.set(model.label, (labelCount.get(model.label) ?? 0) + 1);
     const models = config.models.map((model): ProviderModel => ({
@@ -34,16 +42,16 @@ export class ModelCache {
       description: model.provider,
       ...(model.contextWindow !== undefined ? { contextWindowMaxTokens: model.contextWindow } : {}),
       ...(model.thinkingLevels.length
-        ? { thinkingOptions: [{ id: "off", label: "Off" }, ...model.thinkingLevels.map((level) => ({ id: level, label: level }))] }
+        ? { thinkingOptions: [...(model.noOff ? [] : [{ id: "off", label: "Off" }]), ...model.thinkingLevels.map((level) => ({ id: level, label: level }))] }
         : {}),
       ...(model.defaultThinkingLevel ? { defaultThinkingOptionId: model.defaultThinkingLevel } : {}),
       ...(config.model === model.id ? { isDefault: true } : {}),
     }));
-    return { models, modes: [] };
+    return { models, modes, ...(config.defaultMode ? { defaultMode: config.defaultMode } : {}) };
   }
 }
 
-interface Selection { model: string | null; thinkingLevel: string | null; }
+interface Selection { model: string | null; thinkingLevel: string | null; mode: string | null; }
 interface PendingRequest { answered: boolean; }
 
 function withTimeout<T>(work: (signal: AbortSignal) => Promise<T>, parent: AbortSignal, ms: number): Promise<T> {
@@ -75,8 +83,23 @@ export class ConfigController {
   private get adapter(): HarnessAdapter { return this.session.adapter; }
   private models(): readonly HarnessModel[] | null { return this.config?.models ?? this.cache.models; }
   private target(): ConfigTarget | null {
-    const { occupant, sessionRef } = this.session.state.binding;
-    return occupant && sessionRef ? { pid: occupant.pid, ref: sessionRef, instanceId: occupant.instanceId } : null;
+    const { occupant, sessionRef, terminalId } = this.session.state.binding;
+    if (!occupant) return null;
+    if (this.adapter.binding === "pane") {
+      const paneId = this.session.state.paneId;
+      return paneId ? { pid: occupant.pid, ref: sessionRef, instanceId: occupant.instanceId,
+        pane: { paneId, terminalId, request: this.session.deps.request } } : null;
+    }
+    return sessionRef ? { pid: occupant.pid, ref: sessionRef, instanceId: occupant.instanceId } : null;
+  }
+
+  /** `fresh`: read the transcript again first (only once the live loop owns it). */
+  private context(fresh: boolean): ConfigContext {
+    const session = this.session;
+    return { snapshot: async () => {
+      if (fresh) await session.live.readTranscript();
+      return session.state.snapshot;
+    } };
   }
 
   /** Map the known selection to Paseo's config state. */
@@ -86,20 +109,21 @@ export class ConfigController {
     if (model) {
       if (model.thinkingLevels.length) {
         const level = selection.thinkingLevel;
-        thinkingOption = level !== null && model.thinkingLevels.includes(level) ? level : "off";
+        thinkingOption = level !== null && model.thinkingLevels.includes(level) ? level : model.noOff ? undefined : "off";
       }
     } else if (selection.model && selection.thinkingLevel !== null) {
       thinkingOption = selection.thinkingLevel;
     }
     return { ...(selection.model ? { model: selection.model } : {}), ...(thinkingOption !== undefined ? { thinkingOption } : {}),
-      models: [], modes: [], thinkingOptions: [], settings: [] };
+      ...(selection.mode ? { mode: selection.mode } : {}),
+      models: [], modes: providerModes(this.config ?? this.cache.current), thinkingOptions: [], settings: [] };
   }
 
   /** Emit `session.config` for the current selection; `force` re-emits an unchanged one. */
   private publish(force = false): boolean {
     if (!this.selection) return false;
     const state = this.stateOf(this.selection);
-    const key = JSON.stringify([state.model ?? null, state.thinkingOption ?? null]);
+    const key = JSON.stringify([state.model ?? null, state.thinkingOption ?? null, state.mode ?? null]);
     if (!force && key === this.emittedKey) return false;
     this.emittedKey = key;
     this.session.emit({ type: "session.config", sessionId: this.session.sessionId, config: state });
@@ -107,12 +131,12 @@ export class ConfigController {
   }
 
   /** Read live config through the adapter. Returns null (never throws) when unavailable. */
-  private async read(timeoutMs: number): Promise<HarnessConfig | null> {
+  private async read(timeoutMs: number, fresh = false): Promise<HarnessConfig | null> {
     const target = this.target();
     const readConfig = this.adapter.readConfig?.bind(this.adapter);
     if (!target || !readConfig || this.session.isAborted) return null;
     try {
-      const config = await withTimeout((signal) => readConfig(target, signal), this.session.signal, timeoutMs);
+      const config = await withTimeout((signal) => readConfig(target, signal, this.context(fresh)), this.session.signal, timeoutMs);
       if (this.session.isAborted) return null;
       this.cache.update(config);
       return config;
@@ -121,7 +145,7 @@ export class ConfigController {
 
   private adopt(config: HarnessConfig): void {
     this.config = config;
-    this.selection = { model: config.model, thinkingLevel: config.thinkingLevel };
+    this.selection = { model: config.model, thinkingLevel: config.thinkingLevel, mode: config.mode ?? null };
   }
 
   /** After a successful open validation: read once and announce the selection. Optional UX, so failures are silent. */
@@ -146,11 +170,13 @@ export class ConfigController {
     // "off" and null both mean off/cleared.
     const level = (value: string | null | undefined) => value === "off" ? null : value;
     const thinkingChanged = snapshot.thinkingLevel !== undefined && level(snapshot.thinkingLevel) !== level(previous?.thinkingLevel);
-    if (!modelChanged && !thinkingChanged) return;
-    const current = this.selection ?? { model: null, thinkingLevel: null };
+    const modeChanged = snapshot.mode !== undefined && snapshot.mode !== previous?.mode;
+    if (!modelChanged && !thinkingChanged && !modeChanged) return;
+    const current = this.selection ?? { model: null, thinkingLevel: null, mode: null };
     this.selection = {
       model: modelChanged && snapshot.model !== undefined ? snapshot.model : current.model,
       thinkingLevel: thinkingChanged && snapshot.thinkingLevel !== undefined ? snapshot.thinkingLevel : current.thinkingLevel,
+      mode: modeChanged && snapshot.mode !== undefined ? snapshot.mode : current.mode,
     };
     this.publish();
   }
@@ -178,11 +204,13 @@ export class ConfigController {
       if (state.outcome !== "active") return fail("This conversation is read-only; model and thinking level cannot be changed", "read_only");
       if (!state.connected) return fail("Herdr and the bound native session are not reconciled; try again shortly", "disconnected");
       if (state.admitting || state.tracker.activeTurn || state.pending) return fail("The agent is working; change the model between turns", "busy");
-      if ((changes.mode !== undefined && changes.mode !== null) || Object.keys(changes.settings ?? {}).length) {
-        return fail("Only the model and the thinking level can be changed", "unsupported");
+      const modes = this.config?.modes ?? this.cache.current?.modes ?? [];
+      if ((changes.mode !== undefined && changes.mode !== null && !modes.length) || Object.keys(changes.settings ?? {}).length) {
+        return fail(modes.length ? "Only the model, the thinking level and the mode can be changed" : "Only the model and the thinking level can be changed", "unsupported");
       }
       const model = changes.model ?? undefined;
       const thinkingLevel = changes.thinkingOption ?? undefined;
+      const mode = changes.mode ?? undefined;
       // Same reservation as a prompt: nothing else may start while the change is applied.
       state.admitting = true;
       reserved = true;
@@ -196,16 +224,19 @@ export class ConfigController {
       if (!session.current(generation) || !state.connected) {
         return fail(session.isAborted ? "The conversation was closed" : "The conversation changed before the request; nothing was changed", session.isAborted ? "closed" : "disconnected");
       }
-      if (state.tracker.activeTurn || (agent.agent_status !== "idle" && agent.agent_status !== "done") ||
-          (state.snapshot && state.snapshot.turnState !== "idle")) {
+      // Like the prompt path: the transcript's turn state counts only for an adapter whose turns end on it. A status-driven
+      // adapter's transcript may look open forever (Claude Code writes no reply to a local command such as /model).
+      const transcriptBusy = this.adapter.turnEvidence === "transcript" && state.snapshot !== null && state.snapshot.turnState !== "idle";
+      if (state.tracker.activeTurn || (agent.agent_status !== "idle" && agent.agent_status !== "done") || transcriptBusy) {
         return fail("The agent is working or its turn state is unknown; change the model between turns", "busy");
       }
       const target = this.target();
       if (!target) return fail("The native process identity could not be validated", "disconnected");
-      if (model === undefined && thinkingLevel === undefined) { complete(); return; }
+      if (model === undefined && thinkingLevel === undefined && mode === undefined) { complete(); return; }
       const result = await this.adapter.configure!(target, {
         ...(model !== undefined ? { model } : {}), ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
-      }, session.signal);
+        ...(mode !== undefined ? { mode } : {}),
+      }, session.signal, this.context(true));
       if (session.isAborted) return fail("The conversation was closed", "closed");
       if (result.type === "configured") {
         this.cache.update(result.config);
@@ -217,7 +248,7 @@ export class ConfigController {
       } else {
         // The change may have applied; settle the request first, then reconcile best-effort.
         fail(`${result.message} The change may have been applied; check the agent.`, "uncertain");
-        const fresh = await this.read(READ_TIMEOUT_MS);
+        const fresh = await this.read(READ_TIMEOUT_MS, true);
         if (fresh) { this.adopt(fresh); this.publish(); }
       }
     } catch (error) {

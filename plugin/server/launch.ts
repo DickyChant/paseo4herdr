@@ -119,6 +119,10 @@ export async function launchAgent(
   const launch = adapter.launch;
   if (!launch) throw new LaunchError(`${adapter.label} agents can't be created from Paseo.`, "start_rejected");
   const kind = launch.kind;
+  // Before anything is created: a refused setting (an unknown model) must not leave a tab behind.
+  let args: string[];
+  try { args = launch.args(config); }
+  catch (error) { throw new LaunchError(error instanceof Error ? error.message : String(error), "start_rejected"); }
   const now = deps.now ?? Date.now;
   const sleepFn = deps.sleep ?? defaultSleep;
   const makeName = deps.makeName ?? (() => `paseo-${randomBytes(3).toString("hex")}`);
@@ -295,7 +299,7 @@ export async function launchAgent(
             name,
             kind,
             pane_id: target.paneId,
-            args: launch.args(config),
+            args,
             timeout_ms: START_TIMEOUT_MS,
           }),
         );

@@ -22,6 +22,16 @@ export function codexSessionsDir(home: string = homedir()): string {
   return join(codexHome(home), "sessions");
 }
 
+/** The permission mode a rollout's `turn_context` describes, as one of the Codex settings' mode ids. */
+export function codexModeOf(context: Record<string, unknown>): string | undefined {
+  const sandbox = (context.sandbox_policy as { type?: unknown } | undefined)?.type;
+  if (sandbox === "read-only") return "read-only";
+  if (sandbox === "danger-full-access") return "full-access";
+  const reviewer = context.approvals_reviewer;
+  if (typeof reviewer === "string" && reviewer !== "user") return "approve-for-me";
+  return sandbox === "workspace-write" ? "ask" : undefined;
+}
+
 /** Whether a builder has seen `item_completed` records (new format): the legacy sources are then ignored. */
 const itemMode = new WeakSet<TimelineBuilder>();
 
@@ -133,6 +143,13 @@ export const mapCodexRecord: RecordMapper = (builder, value, key) => {
   const payload = record(value.payload);
   if (!payload) return;
   const at = isoTime(value.timestamp);
+  if (value.type === "turn_context") {
+    if (typeof payload.model === "string") builder.settings.model = payload.model;
+    if (typeof payload.effort === "string" || payload.effort === null) builder.settings.thinkingLevel = payload.effort;
+    const mode = codexModeOf(payload);
+    if (mode) builder.settings.mode = mode;
+    return;
+  }
   if (value.type === "event_msg") {
     switch (payload.type) {
       case "item_completed": {

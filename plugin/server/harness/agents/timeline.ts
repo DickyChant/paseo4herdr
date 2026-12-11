@@ -153,7 +153,11 @@ export interface BuiltTimeline {
   turnState: "idle" | "working" | "unknown";
   lastTurnEnd?: NativeTurnEnd;
   lastTurnEndId?: string;
+  settings?: AgentSettings;
 }
+
+/** The agent's model, thinking level and permission mode as its session file last recorded them; absent = not recorded. */
+export interface AgentSettings { model?: string; thinkingLevel?: string | null; mode?: string }
 
 /**
  * Incremental row builder for one transcript file. `namespace` prefixes every row id, so rows from two files (or two
@@ -171,6 +175,8 @@ export class TimelineBuilder {
   turnState: "idle" | "working" | "unknown" = "idle";
   lastTurnEnd?: NativeTurnEnd;
   lastTurnEndId?: string;
+  /** Set by a mapper as settings records go by; the latest record wins. */
+  settings: AgentSettings = {};
 
   constructor(readonly namespace: string, private readonly hooks: { onUser?: (text: string, id: string) => string | undefined } = {}) {}
 
@@ -299,6 +305,7 @@ export class TimelineBuilder {
       ...(this.updatedAt ? { updatedAt: this.updatedAt } : {}),
       ...(this.lastTurnEnd ? { lastTurnEnd: this.lastTurnEnd } : {}),
       ...(this.lastTurnEndId ? { lastTurnEndId: this.lastTurnEndId } : {}),
+      ...(Object.keys(this.settings).length ? { settings: { ...this.settings } } : {}),
     };
   }
 }

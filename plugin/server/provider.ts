@@ -206,8 +206,13 @@ export function createHerdrProvider(
           case "catalog": {
             if (modelCache.stale) {
               // Any live, validated session can list the install-wide models; a failure never fails the catalog.
+              let refreshed = false;
               for (const session of sessions.values()) {
-                if (await session.config.refreshModels().catch(() => false)) break;
+                if (await session.config.refreshModels().catch(() => false)) { refreshed = true; break; }
+              }
+              // Without one, an adapter that can list its models on its own (local files) does it.
+              if (!refreshed && adapter.catalog && !hooks.machines) {
+                try { modelCache.update(await adapter.catalog()); } catch { /* keep the configured default */ }
               }
             }
             emit({ type: "catalog", requestId: input.requestId, catalog: modelCache.catalog() });

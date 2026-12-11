@@ -21,13 +21,13 @@ const configs = (events: ProviderEvent[]) => events.flatMap((event) => event.typ
 const answers = (events: ProviderEvent[], requestId: string) =>
   events.filter((event) => (event.type === "request.completed" || event.type === "request.failed") && event.requestId === requestId);
 
-async function setup(options: { withConfig?: boolean; open?: boolean; agent?: Partial<AgentInfo> } = {}) {
+async function setup(options: { withConfig?: boolean; open?: boolean; agent?: Partial<AgentInfo>; live?: FakeConfig; turnEvidence?: "status" } = {}) {
   const agent = { ...makeAgent(), ...options.agent };
   const store = new FakeTranscript();
   store.set([{ id: "old-user", kind: "user", text: "old question" }, { id: "old-end", kind: "assistant", text: "old answer" }]);
-  const live = options.withConfig === false ? undefined : new FakeConfig();
+  const live = options.withConfig === false ? undefined : options.live ?? new FakeConfig();
   store.model = live?.model ?? undefined;
-  const adapter = makeFakeAdapter(store, { config: live });
+  const adapter = makeFakeAdapter(store, { config: live, ...(options.turnEvidence ? { turnEvidence: options.turnEvidence } : {}) });
   const events: ProviderEvent[] = [];
   const delivered: string[] = [];
   const session = new HerdrHarnessSession("local", bindingOf(agent, adapter, null), {
@@ -147,6 +147,29 @@ it("configure success emits session.config before request.completed and passes t
   await session.configure("c2", { model: "fake/plain" });
   expect(configs(events).at(-1)).not.toHaveProperty("thinkingOption");
   expect(answers(events, "c2")).toMatchObject([{ type: "request.completed" }]);
+});
+
+it("changes the mode of an agent that has modes, and announces it", async () => {
+  const live = new FakeConfig();
+  live.modes = [{ id: "ask", label: "Ask" }, { id: "plan", label: "Plan" }];
+  live.mode = "ask";
+  const { session, events } = await setup({ live });
+  expect(configs(events).at(-1)).toMatchObject({ mode: "ask" });
+  await session.configure("m1", { mode: "plan" });
+  expect(live.configureCalls).toEqual([{ mode: "plan" }]);
+  expect(configs(events).at(-1)).toMatchObject({ mode: "plan", modes: [{ id: "ask", label: "Ask" }, { id: "plan", label: "Plan" }] });
+  expect(answers(events, "m1")).toMatchObject([{ type: "request.completed" }]);
+  expect(session.config.cache.catalog().modes.map((mode) => mode.id)).toEqual(["ask", "plan"]);
+});
+
+it("a status-driven agent is judged by Herdr's status, not by a transcript that looks unfinished", async () => {
+  const { session, store, events, live } = await setup({ turnEvidence: "status" });
+  // Claude Code writes no reply to a local command such as /model, so its transcript ends on a user row.
+  store.append({ id: "u2", kind: "user", text: "/model x" });
+  await session.live.reconcile();
+  await session.configure("c", { model: "fake/plain" });
+  expect(answers(events, "c")).toMatchObject([{ type: "request.completed" }]);
+  expect(live.configureCalls).toEqual([{ model: "fake/plain" }]);
 });
 
 it("does not re-announce a configured change when the transcript records it later", async () => {

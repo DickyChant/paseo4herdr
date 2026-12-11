@@ -57,6 +57,8 @@ export interface TranscriptSnapshot {
   model?: string;
   /** P3.5: last recorded thinking level (`null` = off/cleared); undefined when the chain records none (use the live config). */
   thinkingLevel?: string | null;
+  /** Last recorded permission/approval mode id (the adapter's own ids); undefined when the transcript records none. */
+  mode?: string;
   extendsPrevious(previous: TranscriptSnapshot): boolean;
 }
 
@@ -70,18 +72,46 @@ export interface HarnessModel {
   thinkingLevels: readonly string[];
   defaultThinkingLevel?: string;
   contextWindow?: number;
+  /** The model's thinking cannot be turned off: no "Off" choice is offered. */
+  noOff?: boolean;
+}
+/** A permission or approval mode the agent can run in; ids are the adapter's own. */
+export interface HarnessMode {
+  id: string;
+  label: string;
+  description?: string;
+  /** Runs tools without asking. */
+  unattended?: boolean;
 }
 export interface HarnessConfig {
   model: string | null;
   /** Resolved current level (`null` when the model has no reasoning or it is off). */
   thinkingLevel: string | null;
   models: readonly HarnessModel[];
+  /** Current mode id (null = unknown); only for adapters that list `modes`. */
+  mode?: string | null;
+  /** Modes a new agent can start in; an adapter without them has no mode choice. */
+  modes?: readonly HarnessMode[];
+  /** The mode a new agent starts in without a choice. */
+  defaultMode?: string;
 }
 export type ConfigureResult =
   | { type: "configured"; config: HarnessConfig }
   | { type: "rejected"; code: string; message: string }
   | { type: "uncertain"; message: string };
-export interface ConfigTarget { pid: number; ref: AgentSessionRef; instanceId: string; }
+export interface ConfigTarget {
+  pid: number;
+  /** Null for a pane-bound adapter whose agent reported no native session. */
+  ref: AgentSessionRef | null;
+  instanceId: string;
+  /** Pane-bound adapters: the validated pane and the session's pinned Herdr request. */
+  pane?: { paneId: string; terminalId: string; request: HerdrRequestFn };
+}
+/** What a config read or change may consult besides the process: the agent's session file as last read. */
+export interface ConfigContext {
+  /** Read the transcript again and return the fresh snapshot (null: none is followed). */
+  snapshot(): Promise<TranscriptSnapshot | null>;
+}
 
 /** P3.6 approvals and questions (contract frozen 2026-10-14). Ids are opaque, harness-issued and never reused. */
 export interface PendingApproval {
@@ -255,9 +285,11 @@ export interface HarnessAdapter {
   /** Optional: input companion install check; a not-ok result keeps import read-only. */
   inputCompanionStatus?(): Promise<{ ok: boolean; diagnostic?: string }>;
   /** P3.5A: live model/thinking state and the install-wide model list. */
-  readConfig?(target: ConfigTarget, signal?: AbortSignal): Promise<HarnessConfig>;
+  readConfig?(target: ConfigTarget, signal?: AbortSignal, ctx?: ConfigContext): Promise<HarnessConfig>;
   /** P3.5A: change model and/or thinking level; only while idle; validates exactly, applies nothing on refusal. */
-  configure?(target: ConfigTarget, changes: { model?: string; thinkingLevel?: string }, signal?: AbortSignal): Promise<ConfigureResult>;
+  configure?(target: ConfigTarget, changes: { model?: string; thinkingLevel?: string; mode?: string }, signal?: AbortSignal, ctx?: ConfigContext): Promise<ConfigureResult>;
+  /** Optional: the install-wide model and mode list without a running agent, for a new chat's pickers. */
+  catalog?(): Promise<HarnessConfig>;
   /** Optional: arguments that reopen `ref` in a fresh process (in-place restart, R35). Without it the harness can't be restarted from Paseo. */
   resumeArgs?(ref: AgentSessionRef): string[];
   /** Optional: cheap check (no round trip) that process `pid` has its input endpoint; false means it started without the companion. */

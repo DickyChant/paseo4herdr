@@ -86,8 +86,13 @@ export class FakeConfig {
   /** When set, `configure` waits for it before answering. */
   configureGate: Promise<void> | null = null;
   reads = 0;
-  readonly configureCalls: Array<{ model?: string; thinkingLevel?: string }> = [];
-  snapshot(): HarnessConfig { return { model: this.model, thinkingLevel: this.thinkingLevel, models: this.models }; }
+  readonly configureCalls: Array<{ model?: string; thinkingLevel?: string; mode?: string }> = [];
+  /** Set to give the fake agent permission modes. */
+  modes: HarnessConfig["modes"] = undefined;
+  mode: string | null = null;
+  snapshot(): HarnessConfig {
+    return { model: this.model, thinkingLevel: this.thinkingLevel, models: this.models, ...(this.modes ? { modes: this.modes, mode: this.mode } : {}) };
+  }
 }
 
 /** Mutable approval state of the fake agent; tests add pending entries, decide them "in the terminal" and read the call logs. */
@@ -170,6 +175,10 @@ export function makeFakeAdapter(transcript?: FakeTranscript, options: FakeAdapte
           return { type: "rejected", code: "invalid_thinking", message: `${entry.label} does not support ${changes.thinkingLevel}` };
         }
         level = changes.thinkingLevel === "off" ? null : changes.thinkingLevel;
+      }
+      if (changes.mode !== undefined) {
+        if (!live.modes?.some((mode) => mode.id === changes.mode)) return { type: "rejected", code: "invalid_mode", message: `Unknown mode ${changes.mode}` };
+        live.mode = changes.mode;
       }
       live.model = entry.id;
       live.thinkingLevel = entry.thinkingLevels.length ? level : null;

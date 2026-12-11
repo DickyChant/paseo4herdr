@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { claudeModeId, claudeSettingsReply } from "./claude-settings.js";
 import { blockText, bounded, isoTime, record, str, type RecordMapper, type Row, type TimelineBuilder } from "./timeline.js";
 
 /**
@@ -88,6 +89,11 @@ function userRecord(builder: TimelineBuilder, value: Row, message: Row, key: str
     builder.user(key, command, at, str(value.uuid));
     return;
   }
+  if (/^\s*<local-command-stdout>/.test(text)) {
+    const reply = claudeSettingsReply(text);
+    if (reply?.model) builder.settings.model = reply.model;
+    if (reply?.thinkingLevel) builder.settings.thinkingLevel = reply.thinkingLevel;
+  }
   if (HIDDEN_USER_TEXT.test(text)) return;
   builder.user(key, images ? `${text}\n[Image attached]` : text, at, str(value.uuid));
 }
@@ -131,9 +137,14 @@ export const mapClaudeRecord: RecordMapper = (builder, value, fallbackKey) => {
         builder.turnEnded(key, "error");
         return;
       }
+      if (typeof message.model === "string" && /^claude-/.test(message.model)) builder.settings.model = message.model;
+      if (typeof value.effort === "string") builder.settings.thinkingLevel = value.effort;
       assistantRecord(builder, message, key, at);
       return;
     }
+    case "permission-mode":
+      if (typeof value.permissionMode === "string") builder.settings.mode = claudeModeId(value.permissionMode);
+      return;
     case "system":
       if (value.subtype === "compact_boundary") {
         const pre = record(value.compactMetadata)?.preTokens;

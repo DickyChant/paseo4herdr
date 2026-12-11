@@ -1,4 +1,6 @@
-import type { HarnessAdapter, PromptDelivery, TranscriptLocator, TranscriptReader } from "../types.js";
+import type { HarnessAdapter, LaunchSpec, PromptDelivery, TranscriptLocator, TranscriptReader } from "../types.js";
+import { claudeConfig, claudeLaunchArgs, configureClaude, readClaudeConfig } from "./claude-settings.js";
+import { codexConfig, codexLaunchArgs, configureCodex, readCodexConfig } from "./codex-settings.js";
 import { isAgentOccupant, submitHerdrPrompt } from "../generic/adapter.js";
 import { processInstanceId } from "../process-identity.js";
 import { mapClaudeRecord } from "./claude.js";
@@ -25,6 +27,8 @@ export interface TranscriptAgentOptions extends TranscriptAgentSpec {
    */
   readonly clearInputKeys: readonly string[];
   readonly blockedHint: string;
+  /** Model, thinking and mode controls, and starting a new agent with them; absent = import and bind only. */
+  readonly settings?: Pick<HarnessAdapter, "readConfig" | "configure" | "catalog"> & { launch: LaunchSpec };
 }
 
 /** Ctrl+U empties one line of these agents' input; a stopped multi-line prompt needs one per line. */
@@ -39,7 +43,11 @@ export function createTranscriptAgentAdapter(options: TranscriptAgentOptions): H
     herdrIntegration: null,
     binding: "pane",
     turnEvidence: "status",
-    // No `launch`, `resumeArgs`, model controls, forks or approvals: import and bind only.
+    // No `resumeArgs`, forks or approvals. Model controls and `launch` only for an agent with `settings`.
+    ...(options.settings ? {
+      launch: options.settings.launch, readConfig: options.settings.readConfig, configure: options.settings.configure,
+      catalog: options.settings.catalog,
+    } : {}),
     /** Pane-bound: the reader follows the pane's live agent, so it needs the pane. Without one the chat opens read-only. */
     resolveTranscript: async (_ref, ctx) => ctx.pane
       ? { path: `herdr-pane:${ctx.pane.terminalId}`, nativeSessionKey: ctx.pane.terminalId, pane: ctx.pane, cwd: ctx.cwd }
@@ -83,6 +91,12 @@ export const claudeAdapter = createTranscriptAgentAdapter({
   locate: (facts, cwd) => locateClaude(facts, cwd, deps()),
   interruptKeys: ["esc"],
   clearInputKeys: CLEAR_LINES,
+  settings: {
+    launch: { kind: "claude", args: claudeLaunchArgs },
+    readConfig: readClaudeConfig,
+    configure: configureClaude,
+    catalog: async () => claudeConfig({}),
+  },
   blockedHint: "Claude Code needs approval in its terminal — run: herdr agent attach <target>",
 });
 
@@ -96,6 +110,12 @@ export const codexAdapter = createTranscriptAgentAdapter({
   locate: (facts, cwd) => locateCodex(facts, cwd, deps()),
   interruptKeys: ["esc"],
   clearInputKeys: CLEAR_LINES,
+  settings: {
+    launch: { kind: "codex", args: codexLaunchArgs },
+    readConfig: readCodexConfig,
+    configure: configureCodex,
+    catalog: async () => codexConfig({}),
+  },
   blockedHint: "Codex needs approval in its terminal — run: herdr agent attach <target>",
 });
 

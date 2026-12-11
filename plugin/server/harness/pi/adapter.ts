@@ -337,8 +337,10 @@ export const piAdapter: PiAdapter = {
   },
   submitPrompt: async ({ pid, ref, instanceId }, text, { signal }) => submitPiInput(pid, requireRef(ref), instanceId, text, signal),
   interrupt: async ({ pid, ref, instanceId }, signal) => abortPi(pid, requireRef(ref), instanceId, signal),
-  readConfig: ({ pid, ref, instanceId }, signal) => readPiConfig(pid, ref, instanceId, signal),
-  configure: ({ pid, ref, instanceId }, changes, signal) => configurePi(pid, ref, instanceId, changes, signal),
+  readConfig: ({ pid, ref, instanceId }, signal) => readPiConfig(pid, requireRef(ref), instanceId, signal),
+  configure: async ({ pid, ref, instanceId }, { mode, ...changes }, signal) => mode !== undefined
+    ? { type: "rejected", code: "unsupported", message: "Pi has no permission modes" }
+    : configurePi(pid, requireRef(ref), instanceId, changes, signal),
   resumeArgs,
   inputReachable: (pid: number) => piInputReachable(pid),
   inputCompanionStatus: () => piCompanionDiagnostic(),
